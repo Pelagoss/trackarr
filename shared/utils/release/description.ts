@@ -16,6 +16,38 @@ export interface Screenshot {
   thumb: string;
 }
 
+/** What a film or series database says about the title (TMDB) */
+export interface TitleDetails {
+  kind: 'movie' | 'tv';
+  tmdbId: number;
+  imdbId: string | null;
+  tvdbId: number | null;
+  title: string;
+  originalTitle: string | null;
+  tagline: string | null;
+  overview: string | null;
+  /** YYYY-MM-DD */
+  date: string | null;
+  runtime: number | null;
+  genres: string[];
+  /** ISO 3166-1 codes */
+  countries: string[];
+  /** Out of 10 */
+  rating: number | null;
+  /** Directors of a film, creators of a series */
+  makers: string[];
+  cast: { name: string; role: string | null }[];
+  seasons: number | null;
+  episodes: number | null;
+  trailer: string | null;
+}
+
+export interface TechnicalTokens {
+  video: string[];
+  audio: string[];
+  languages: string[];
+}
+
 export interface DescriptionInput {
   lang: DescriptionLanguage;
   title: string;
@@ -25,6 +57,9 @@ export interface DescriptionInput {
   screenshots?: Screenshot[];
   files?: { path: string; size: number }[];
   notes?: string | null;
+  details?: TitleDetails | null;
+  /** Read from the release name, when there is no MediaInfo */
+  technical?: TechnicalTokens;
 }
 
 /** BBCode closes on "[/": keep user text from opening or closing tags */
@@ -74,6 +109,44 @@ export function languageName(code: string | null, lang: DescriptionLanguage): st
 const join = (parts: (string | null | undefined | false)[]) =>
   parts.filter((p): p is string => Boolean(p)).join(' · ');
 
+function regionName(code: string, lang: DescriptionLanguage): string {
+  try {
+    return new Intl.DisplayNames([lang], { type: 'region' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/**
+ * Facts, synopsis and cast of a film or series, one block each. No database
+ * links: the page builds them from the ids of the torrent.
+ */
+export function describeTitle(d: TitleDetails, lang: DescriptionLanguage): string[] {
+  const l = DESCRIPTION_LABELS[lang];
+  const number = (n: number) => new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(n);
+  const line = (label: string, value: string | null | undefined | false) =>
+    value ? `[b]${label}:[/b] ${escapeBbcode(value)}` : null;
+  const facts = [
+    line(l.originalTitle, d.originalTitle),
+    line(l.releaseDate, d.date && new Intl.DateTimeFormat(lang, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(d.date))),
+    line(l.genres, d.genres.join(', ')),
+    line(l.country, d.countries.map((code) => regionName(code, lang)).join(', ')),
+    line(l.duration, d.runtime && formatDuration(d.runtime * 60, lang)),
+    line(l.seasons, d.seasons && number(d.seasons)),
+    line(l.episodes, d.episodes && number(d.episodes)),
+    line(d.kind === 'tv' ? l.creator : l.director, d.makers.join(', ')),
+    line(l.rating, d.rating && `${number(d.rating)}/10`),
+    d.trailer && `[b]${l.trailer}:[/b] [url]${d.trailer}[/url]`,
+  ].filter(Boolean);
+  const cast = d.cast.map((c) => `[*]${escapeBbcode(c.name)}${c.role ? ` (${escapeBbcode(c.role)})` : ''}`);
+  return [
+    d.tagline && `[center][i]${escapeBbcode(d.tagline)}[/i][/center]`,
+    facts.length && `[b][size=4]${l.information}[/size][/b]\n${facts.join('\n')}`,
+    d.overview && `[b][size=4]${l.synopsis}[/size][/b]\n${escapeBbcode(d.overview)}`,
+    cast.length && `[b][size=4]${l.cast}[/size][/b]\n[list]\n${cast.join('\n')}\n[/list]`,
+  ].filter((block): block is string => Boolean(block));
+}
+
 export function buildDescription(input: DescriptionInput): string {
   const { lang } = input;
   const l = DESCRIPTION_LABELS[lang];
@@ -90,6 +163,8 @@ export function buildDescription(input: DescriptionInput): string {
       : null;
   out.push(`[center][size=6][b]${heading}[/b][/size]${episode ? `\n[size=4]${episode}[/size]` : ''}[/center]`);
 
+  if (input.details) out.push(...describeTitle(input.details, lang));
+
   if (input.notes?.trim()) {
     out.push(`[b]${l.notes}[/b]\n${escapeBbcode(input.notes.trim())}`);
   }
@@ -98,9 +173,11 @@ export function buildDescription(input: DescriptionInput): string {
   const video = summary?.video[0];
   const releaseItems = [
     release.source ? `[b]${l.source}:[/b] ${escapeBbcode(release.source)}` : null,
-    release.resolution || resolutionLabel(video)
-      ? `[b]${l.video}:[/b] ${release.resolution ?? resolutionLabel(video)}`
+    release.resolution || resolutionLabel(video) || input.technical?.video.length
+      ? `[b]${l.video}:[/b] ${join([release.resolution ?? resolutionLabel(video), ...(input.technical?.video ?? [])])}`
       : null,
+    input.technical?.audio.length ? `[b]${l.audio}:[/b] ${join(input.technical.audio)}` : null,
+    input.technical?.languages.length ? `[b]${l.languages}:[/b] ${join(input.technical.languages)}` : null,
     release.group ? `[b]${l.group}:[/b] ${escapeBbcode(release.group)}` : null,
   ].filter(Boolean);
   if (releaseItems.length) {

@@ -40,7 +40,10 @@ export function parseReleaseName(input: string): ReleaseName {
   const group = groupMatch && !/^\d+p$/i.test(groupMatch[1]!) ? groupMatch[1]! : null;
 
   const se = spaced.match(/\bS(\d{1,2})(?:E(\d{1,3}))?\b/i);
-  const year = spaced.match(/\b(19[2-9]\d|20\d\d)\b/);
+  // The last plausible year before the episode: "Blade Runner 2049 2017"
+  const years = [...spaced.matchAll(/\b(19[2-9]\d|20\d\d)\b/g)]
+    .filter((match) => Number(match[1]) <= new Date().getFullYear() + 1);
+  const year = years.filter((match) => !se || match.index < se.index!).at(-1) ?? years[0];
   const resolution = spaced.match(/\b(2160|1440|1080|720|576|480)[pi]\b/i);
   const source = SOURCES.find(([re]) => re.test(spaced))?.[1] ?? null;
 

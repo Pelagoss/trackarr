@@ -9,7 +9,10 @@ const torrent = (changes = {}) => Buffer.from(bencode.encode({
   info: { private: 1, source: 'old', name, 'piece length': 16384, pieces: Buffer.alloc(20, 42), length: 10, ...changes },
 }));
 const matrix = {
-  id: 603, kind: 'movie', title: 'Matrix', originalTitle: 'The Matrix', year: 1999, overview: 'Neo', posterPath: '/m.jpg',
+  kind: 'movie', tmdbId: 603, imdbId: 'tt0133093', tvdbId: null, title: 'Matrix', originalTitle: 'The Matrix',
+  tagline: null, overview: 'Neo [b]', date: '1999-03-30', runtime: 136, genres: ['Action'], countries: ['US'],
+  rating: 8.2, makers: ['Lana Wachowski'], cast: [{ name: 'Keanu Reeves', role: 'Neo' }], seasons: null, episodes: null,
+  trailer: 'https://www.youtube.com/watch?v=abc123', posterPath: '/m.jpg',
 };
 const movies = { id: 'movies', name: 'Movies', slug: 'movies', newznabId: 2000, parentId: null };
 const saved = { infoHash: 'a'.repeat(40), name, isActive: true, isApproved: true, uploaderId: 'other' };
@@ -20,12 +23,16 @@ describe('unattended torrent import', () => {
   let rows: unknown[][];
   let inserted: Record<string, any>[];
   const user = { id: 'me', isAdmin: true, isModerator: false, passkey: 'p' };
-  const searchTmdb = vi.fn();
+  const matchRelease = vi.fn();
+  const tmdbDetails = vi.fn();
+  let enabled = true;
 
   beforeEach(() => {
     rows = [];
     inserted = [];
-    searchTmdb.mockReset().mockResolvedValue([matrix]);
+    enabled = true;
+    matchRelease.mockReset().mockResolvedValue({ title: { id: 603, kind: 'movie' }, certain: true });
+    tmdbDetails.mockReset().mockResolvedValue(matrix);
     const select = () => {
       const chain: any = { then: (ok: any, fail: any) => Promise.resolve(rows.shift() ?? []).then(ok, fail) };
       for (const step of ['from', 'innerJoin', 'where', 'orderBy', 'limit']) chain[step] = () => chain;
@@ -47,7 +54,7 @@ describe('unattended torrent import', () => {
     vi.doMock('../server/utils/memberRoles', () => ({ requireRolePermission: vi.fn() }));
     vi.doMock('../server/utils/uploaderAuth', () => ({ requireUploader: async () => user }));
     vi.doMock('../server/utils/tmdb', () => ({
-      tmdbEnabled: () => true, searchTmdb, batchPoster: async () => Buffer.from('webp'),
+      tmdbEnabled: () => enabled, matchRelease, tmdbDetails, batchPoster: async () => Buffer.from('webp'),
     }));
     vi.stubGlobal('defineEventHandler', (handler: unknown) => handler);
     vi.stubGlobal('createError', (fields: object) => Object.assign(new Error(), fields));
@@ -70,11 +77,15 @@ describe('unattended torrent import', () => {
     rows = [[], [movies]];
     const result = await send({ query: { lang: 'fr' } });
     expect(result).toMatchObject({
-      status: 'created', data: { isApproved: false, categoryId: 'movies', tmdbId: 603, needsReview: false, posterFailed: false },
+      status: 'created', data: { isApproved: false, categoryId: 'movies', tmdb: 'matched', tmdbId: 603, needsReview: false, posterFailed: false },
     });
     const row = inserted.find((value) => value.torrentData)!;
-    expect(row).toMatchObject({ isApproved: false, uploaderId: 'me', categoryId: 'movies', tmdbId: 603, size: 10 });
-    expect(row.description).toContain('Neo');
+    expect(row).toMatchObject({ isApproved: false, uploaderId: 'me', categoryId: 'movies', tmdbId: 603, imdbId: 'tt0133093', size: 10 });
+    expect(matchRelease).toHaveBeenCalledWith({ title: 'The Matrix', year: 1999, kind: 'movie' }, 'fr');
+    for (const text of ['Matrix (1999)', 'Neo (b)', '30 mars 1999', '2 h 16 min', 'États-Unis', '8,2/10', 'Lana Wachowski',
+      'Keanu Reeves (Neo)', '[url]https://www.youtube.com/watch?v=abc123[/url]', 'BluRay', '1080p · X264']) {
+      expect(row.description).toContain(text);
+    }
     expect(row.poster).toBe(inserted[0]!.name);
     expect(row.infoHash).toBe(prepareSeed(torrent(), 'cross-seed', 'new.example').hash);
     expect(row.torrentData.includes('secret')).toBe(false);
@@ -85,7 +96,7 @@ describe('unattended torrent import', () => {
     expect(await send()).toEqual({
       success: true, status: 'duplicate', match, data: { infoHash: saved.infoHash, name, isApproved: true },
     });
-    expect(searchTmdb).not.toHaveBeenCalled();
+    expect(matchRelease).not.toHaveBeenCalled();
     expect(inserted).toEqual([]);
   });
 
@@ -97,8 +108,29 @@ describe('unattended torrent import', () => {
 
   it('keeps the import when TMDB is down and flags it', async () => {
     rows = [[], [movies]];
-    searchTmdb.mockRejectedValue(new Error('down'));
-    expect(await send()).toMatchObject({ status: 'created', data: { tmdbId: null, needsReview: true } });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    matchRelease.mockRejectedValue(new Error('down'));
+    expect(await send()).toMatchObject({ status: 'created', data: { tmdb: 'failed', tmdbId: null, needsReview: true } });
+  });
+
+  it.each([
+    ['disabled', () => { enabled = false; }],
+    ['not-found', () => { matchRelease.mockResolvedValue(null); }],
+    ['uncertain', () => { matchRelease.mockResolvedValue({ title: { id: 603, kind: 'movie' }, certain: false }); }],
+  ])('tells why a listing needs a look: %s', async (tmdb, setup) => {
+    rows = [[], [movies]];
+    setup();
+    expect(await send()).toMatchObject({ status: 'created', data: { tmdb, needsReview: true } });
+  });
+
+  it('files a series without season number with the series, and lists its files', async () => {
+    rows = [[], [movies, { id: 'tv', name: 'TV', slug: 'tv', newznabId: 5000, parentId: null }]];
+    tmdbDetails.mockResolvedValue({ ...matrix, kind: 'tv' });
+    const files = [{ length: 4, path: ['Livre 1', 'a.avi'] }, { length: 6, path: ['Livre 1', 'b.avi'] }];
+    const info: Record<string, unknown> = { private: 1, name: 'Kaamelott', 'piece length': 16384, pieces: Buffer.alloc(20, 1), files };
+    const result = await send({ file: Buffer.from(bencode.encode({ info })) });
+    expect(result.data.categoryId).toBe('tv');
+    expect(result.data.description).toContain('[*]Livre 1/a.avi');
   });
 
   it('previews without writing, and refuses bad input', async () => {

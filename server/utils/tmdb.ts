@@ -1,4 +1,6 @@
 import { readSecret } from './secrets';
+import type { TitleDetails } from '../../shared/utils/release/description';
+import { normalize } from '../../shared/utils/release/seedDraft';
 import { optimizePoster, POSTER_MAX_INPUT_BYTES } from './poster';
 
 /**
@@ -90,6 +92,107 @@ export async function searchTmdb(query: string, language: string): Promise<TmdbR
     .slice(0, 10);
 }
 
+async function searchKind(kind: TmdbKind, query: string, language: string): Promise<TmdbResult[]> {
+  const data = (await tmdbGet(`/search/${kind}`, { query: query.slice(0, 200), language, include_adult: 'false' })) as {
+    results?: unknown[];
+  } | null;
+  return (data?.results ?? []).map((r) => toTmdbResult(r, kind)).filter((r): r is TmdbResult => r !== null);
+}
+
+// "Oceans Eleven" is "Ocean's Eleven", "L Attaque" is "L'Attaque"
+const titleKey = (title: string) => normalize(title.replace(/&/g, ' and ')).replace(/ /g, '');
+
+/**
+ * The film or series a release name most likely means. `certain` is false
+ * when somebody should check: same title several times, or another spelling.
+ */
+export async function matchRelease(release: {
+  title: string; year: number | null; kind: TmdbKind;
+}, language: string): Promise<{ title: TmdbResult; certain: boolean } | null> {
+  const { title, year, kind } = release;
+  const key = titleKey(title);
+  if (!key) return null;
+  const gap = (r: TmdbResult) => (year === null ? 0 : r.year === null ? 99 : Math.abs(r.year - year));
+  // The year in a series name is often the one of the season
+  const exact = (list: TmdbResult[], type: TmdbKind) => list
+    .filter((r) => [r.title, r.originalTitle].some((v) => v && titleKey(v) === key) && (type === 'tv' || gap(r) <= 1))
+    .sort((a, b) => gap(a) - gap(b));
+  const pick = (found: TmdbResult[]) => ({
+    title: found[0]!,
+    certain: gap(found[0]!) <= 1 && (found.length === 1 || (year !== null && gap(found[1]!) > gap(found[0]!))),
+  });
+
+  const local = await searchKind(kind, title, language);
+  let found = exact(local, kind);
+  if (found.length) return pick(found);
+  // Named in English, whatever the language of the site
+  if (language !== 'en') {
+    found = exact(await searchKind(kind, title, 'en'), kind);
+    if (found.length) return pick(found);
+  }
+  // Another spelling: TMDB also searches alternative titles
+  const words = normalize(title).split(' ');
+  const close = local.find((r) => year !== null
+    ? gap(r) <= 1
+    : [r.title, r.originalTitle].some((v) => v && words.every((w) => normalize(v).split(' ').includes(w))));
+  if (close) return { title: close, certain: false };
+  // A series without any season number looks like a film
+  const other = kind === 'movie' ? 'tv' : 'movie';
+  found = exact(await searchKind(other, title, language), other);
+  return found.length ? { title: found[0]!, certain: false } : null;
+}
+
+type Raw = Record<string, any>;
+const names = (list: unknown): string[] =>
+  Array.isArray(list) ? list.map((v: Raw) => str(v?.name)).filter((v): v is string => v !== null) : [];
+const positive = (v: unknown) => (typeof v === 'number' && v > 0 ? v : null);
+
+/** Everything the listing shows about a title, in one request (two without a translated synopsis) */
+export async function tmdbDetails(kind: TmdbKind, id: number, language: string): Promise<
+  (TitleDetails & { posterPath: string | null }) | null
+> {
+  const path = `/${kind}/${id}`;
+  const raw = (await tmdbGet(path, {
+    language, append_to_response: 'credits,external_ids,videos', include_video_language: `${language},en`,
+  })) as Raw | null;
+  const base = toTmdbResult(raw, kind);
+  if (!raw || !base) return null;
+  const overview = base.overview ?? (language === 'en' ? undefined
+    : toTmdbResult(await tmdbGet(path, { language: 'en' }).catch(() => null), kind)?.overview);
+  const date = str(kind === 'movie' ? raw.release_date : raw.first_air_date);
+  const videos: Raw[] = Array.isArray(raw.videos?.results) ? raw.videos.results : [];
+  const trailers = videos.filter((v) => v?.site === 'YouTube' && v.type === 'Trailer' && /^[\w-]{6,20}$/.test(v.key));
+  const trailer = trailers.find((v) => v.iso_639_1 === language) ?? trailers[0];
+  const imdb = str(raw.external_ids?.imdb_id);
+  const cast: Raw[] = Array.isArray(raw.credits?.cast) ? raw.credits.cast : [];
+  const crew: Raw[] = Array.isArray(raw.credits?.crew) ? raw.credits.crew : [];
+  return {
+    kind,
+    tmdbId: base.id,
+    imdbId: imdb && /^tt\d{7,9}$/.test(imdb) ? imdb : null,
+    tvdbId: kind === 'tv' && Number.isInteger(raw.external_ids?.tvdb_id) ? positive(raw.external_ids.tvdb_id) : null,
+    title: base.title,
+    originalTitle: base.originalTitle,
+    tagline: str(raw.tagline)?.slice(0, 300) ?? null,
+    overview: overview ?? null,
+    date: date && /^\d{4}-\d\d-\d\d$/.test(date) && !Number.isNaN(Date.parse(date)) ? date : null,
+    runtime: positive(kind === 'movie' ? raw.runtime : raw.episode_run_time?.[0]),
+    genres: names(raw.genres),
+    countries: (Array.isArray(raw.production_countries) ? raw.production_countries : [])
+      .map((c: Raw) => str(c?.iso_3166_1)).filter((c: string | null): c is string => !!c && /^[A-Z]{2}$/.test(c)).slice(0, 5),
+    rating: positive(raw.vote_count) && positive(raw.vote_average),
+    makers: (kind === 'tv' ? names(raw.created_by) : names(crew.filter((c) => c?.job === 'Director'))).slice(0, 5),
+    cast: cast.slice(0, 10).flatMap((c) => {
+      const name = str(c?.name);
+      return name ? [{ name, role: str(c.character)?.slice(0, 100) ?? null }] : [];
+    }),
+    seasons: kind === 'tv' ? positive(raw.number_of_seasons) : null,
+    episodes: kind === 'tv' ? positive(raw.number_of_episodes) : null,
+    trailer: trailer ? `https://www.youtube.com/watch?v=${trailer.key}` : null,
+    posterPath: base.posterPath,
+  };
+}
+
 /**
  * The title a torrent points at: TMDB id first (movie, then TV), else the
  * IMDb id through /find.
@@ -139,15 +242,16 @@ export async function downloadTmdbPoster(posterPath: string): Promise<Uint8Array
 // briefly, but give each torrent its own upload so removal stays independent.
 const batchPosters = new Map<string, { expires: number; data: Buffer }>();
 
-export async function batchPoster(tmdbId: number, kind: TmdbKind) {
+/** `posterPath`: the poster of a language, else the default one of the title */
+export async function batchPoster(tmdbId: number, kind: TmdbKind, posterPath?: string | null) {
   if (!tmdbEnabled()) return null;
-  const key = kind + '/' + tmdbId;
+  const key = posterPath || kind + '/' + tmdbId;
   const cached = batchPosters.get(key);
   if (cached && cached.expires > Date.now()) return cached.data;
 
-  const title = await findTmdbTitle({ tmdbId, kind });
-  if (!title?.posterPath) return null;
-  const data = await optimizePoster(await downloadTmdbPoster(title.posterPath));
+  const path = posterPath || (await findTmdbTitle({ tmdbId, kind }))?.posterPath;
+  if (!path) return null;
+  const data = await optimizePoster(await downloadTmdbPoster(path));
   if (data.length <= 512 * 1024) {
     if (batchPosters.size >= 16) batchPosters.delete(batchPosters.keys().next().value!);
     batchPosters.set(key, { data, expires: Date.now() + 10 * 60_000 });

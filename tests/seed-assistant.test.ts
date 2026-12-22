@@ -56,6 +56,22 @@ describe('batch release metadata', () => {
     expect(d.description).not.toContain('info.txt');
   });
 
+  it.each([
+    ['The.Walking.Dead.iNTEGRALE.MULTI.1080p.WEB-DL.x265-GRP', 'The Walking Dead', 'tv', null, null],
+    ['Breaking Bad Saison 1 a 5 COMPLETE VFF 1080p', 'Breaking Bad', 'tv', null, null],
+    ['Friends.S01-S10.MULTi.1080p', 'Friends', 'tv', null, null],
+    ['Lost.S02.COMPLETE.1080p.WEB-DL-G', 'Lost', 'tv', null, 2],
+    ['[Grp] Frieren - 05 (1080p) [ABCD].mkv', 'Frieren', 'tv', null, null],
+    ['Blade.Runner.2049.2017.1080p.mkv', 'Blade Runner 2049', 'movie', 2017, null],
+    ['A.Complete.Unknown.2024.1080p.mkv', 'A Complete Unknown', 'movie', 2024, null],
+    ['Avatar.EXTENDED.REMASTERED.1080p.BluRay-GRP.mkv', 'Avatar', 'movie', null, null],
+    ['www.site.com - Inception (2010) MULTi 1080p.mkv', 'Inception', 'movie', 2010, null],
+  ])('finds the title to search in %s', (name, query, kind, year, season) => {
+    const item = { ...preview('x.mkv'), name: name!, largestFile: kind === 'tv' && !name!.startsWith('[') ? 'Show.S01E01.mkv' : name! };
+    const d = createSeedDraft(item, categories, 'fr');
+    expect([d.query, d.kind, d.release.year, d.release.season]).toEqual([query, kind, year, season]);
+  });
+
   it('keeps unknown content uncategorized and supports custom root names', () => {
     expect(needsReview(draft('unknown.bin'))).toBe(true);
     const [root] = categories.filter(c => c.slug === 'movies');

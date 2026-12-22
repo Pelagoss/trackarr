@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'crypto';
+import bencode from 'bencode';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, schema } from '../../db';
@@ -6,13 +7,13 @@ import type { Tx } from '../../utils/bonus';
 import { requireRolePermission } from '../../utils/memberRoles';
 import { PANIC_LOCK_ID } from '../../utils/panic';
 import { rateLimit } from '../../utils/rateLimit';
-import { batchPoster, searchTmdb, tmdbEnabled } from '../../utils/tmdb';
+import { batchPoster, matchRelease, tmdbDetails, tmdbEnabled } from '../../utils/tmdb';
 import { normalizeTorrent } from '../../utils/torrentFile';
 import { requireUploader } from '../../utils/uploaderAuth';
 import { canAccessTorrent } from '../../../shared/utils/contentRights';
 import { MAX_TORRENT_BYTES, prepareSeed } from '../../../shared/utils/release/crossSeed';
 import { DESCRIPTION_LANGUAGES } from '../../../shared/utils/release/labels';
-import { createSeedDraft, needsReview, suggestSeedTitle } from '../../../shared/utils/release/seedDraft';
+import { categoryFor, createSeedDraft, describeSeed, videoCategory } from '../../../shared/utils/release/seedDraft';
 
 const querySchema = z.object({
   lang: z.enum(DESCRIPTION_LANGUAGES).default('en'),
@@ -25,6 +26,18 @@ interface Release {
   fingerprint: string;
   name: string;
   size: number;
+}
+
+// Same limit as a manual upload
+const MAX_DESCRIPTION_LENGTH = 50000;
+const MAX_LISTED_FILES = 200;
+
+/** Paths inside the torrent, without its root folder. prepareSeed validated them */
+function listFiles(torrent: Uint8Array) {
+  const files: { length: number; path: Uint8Array[] }[] = bencode.decode(Buffer.from(torrent)).info.files ?? [];
+  return files.slice(0, MAX_LISTED_FILES).map((file) => ({
+    path: file.path.map((part) => Buffer.from(part).toString('utf8')).join('/'), size: file.length,
+  }));
 }
 
 const { torrents: t, seedFingerprints: f } = schema;
@@ -105,14 +118,32 @@ export default defineEventHandler(async (event) => {
   if (existing) return duplicate(existing);
 
   // The listing is still useful without TMDB: a failure must not lose the import
-  let tmdbFailed = false;
-  if (draft.kind && draft.query && tmdbEnabled()) {
+  let tmdb: 'matched' | 'uncertain' | 'not-found' | 'failed' | 'disabled' | 'not-video' = 'not-video';
+  let details: Awaited<ReturnType<typeof tmdbDetails>> = null;
+  if (draft.kind && !tmdbEnabled()) tmdb = 'disabled';
+  else if (draft.kind) {
     try {
-      const results = await searchTmdb(draft.query, lang);
-      suggestSeedTitle(draft, results.map(({ posterPath, ...r }) => ({ ...r, hasPoster: posterPath !== null })));
-    } catch {
-      tmdbFailed = true;
+      const found = await matchRelease({ title: draft.query, year: draft.release.year, kind: draft.kind }, lang);
+      if (found) details = await tmdbDetails(found.title.kind, found.title.id, lang);
+      tmdb = !found || !details ? 'not-found' : found.certain ? 'matched' : 'uncertain';
+    } catch (error) {
+      tmdb = 'failed';
+      console.warn('[Import] TMDB lookup failed:', error instanceof Error ? error.message : error);
     }
+  }
+  if (details) {
+    draft.details = details;
+    draft.release.year ??= details.kind === 'movie' && details.date ? Number(details.date.slice(0, 4)) : null;
+    if (details.kind !== draft.kind) {
+      draft.categoryId = categoryFor(categories, details.kind === 'tv' ? 'tv' : 'movies', videoCategory(draft.release.resolution));
+    }
+  }
+  draft.files = listFiles(item.torrent);
+  draft.description = describeSeed(draft);
+  // Very long paths: the file list is the part nobody misses
+  if (draft.description.length > MAX_DESCRIPTION_LENGTH) {
+    draft.files = [];
+    draft.description = describeSeed(draft);
   }
 
   const data = {
@@ -120,18 +151,21 @@ export default defineEventHandler(async (event) => {
     name: draft.name,
     size: item.size,
     categoryId: draft.categoryId || null,
-    tmdbId: draft.title?.id ?? null,
-    title: draft.title?.title ?? draft.release.title,
+    tmdb,
+    tmdbId: details?.tmdbId ?? null,
+    imdbId: details?.imdbId ?? null,
+    tvdbId: details?.tvdbId ?? null,
+    title: details?.title ?? draft.release.title,
     description: draft.description,
     isApproved: false,
     // No category, or no certain TMDB match
-    needsReview: tmdbFailed || needsReview(draft),
+    needsReview: !draft.categoryId || (tmdb !== 'matched' && tmdb !== 'not-video'),
   };
   if (query.data.dryRun === '1') return { success: true, status: 'new' as const, data };
 
   let poster: typeof schema.uploads.$inferInsert | undefined;
-  if (draft.title && draft.poster) {
-    const image = await batchPoster(draft.title.id, draft.title.kind).catch(() => null);
+  if (details?.posterPath) {
+    const image = await batchPoster(details.tmdbId, details.kind, details.posterPath).catch(() => null);
     if (image) {
       poster = { name: 'poster-' + randomBytes(8).toString('hex') + '.webp', data: image, contentType: 'image/webp' };
     }
@@ -158,7 +192,9 @@ export default defineEventHandler(async (event) => {
       description: draft.description,
       torrentData: normalized.data,
       poster: poster?.name ?? null,
-      tmdbId: draft.title?.id ?? null,
+      tmdbId: data.tmdbId,
+      imdbId: data.imdbId,
+      tvdbId: data.tvdbId,
       uploaderId: user.id,
       categoryId: draft.categoryId || null,
       isApproved: false,
@@ -172,5 +208,5 @@ export default defineEventHandler(async (event) => {
   if (raced) return duplicate(raced);
 
   setResponseStatus(event, 201);
-  return { success: true, status: 'created' as const, data: { id, ...data, posterFailed: draft.poster && !poster } };
+  return { success: true, status: 'created' as const, data: { id, ...data, posterFailed: !!details?.posterPath && !poster } };
 });

@@ -3,7 +3,8 @@
 `POST /api/torrents/import` takes a `.torrent` from another tracker, checks that you do not have the release yet, and creates its listing. Call it from your torrent client when a download completes.
 
 - The listing always **waits for review**, even when you are an administrator. Only you and staff see it until a moderator approves it on **Moderation → Pending**.
-- The name, category, description, TMDB match and poster are filled in from the release name, as in [Cross-seed & recovery](./cross-seed#review-a-mixed-collection). Set `TMDB_API_KEY` on the server for the synopsis and poster.
+- The title is looked up on TMDB: poster, synopsis, genres, director, cast, rating and trailer. The page links to TMDB, IMDb and TheTVDB. This needs [`TMDB_API_KEY`](./posters) on the server. Without it, the listing only holds what the release name tells.
+- Resolution, codecs, languages, release group and file list come from the `.torrent`.
 - The announce URL, passkey and comments of the other tracker are never stored.
 
 Your account needs the upload permission. Only import what you are allowed to share: many private trackers forbid it for some releases.
@@ -41,7 +42,9 @@ The key is the API key of the **Integrations** page. Limits: 30 imports per minu
   "data": {
     "infoHash": "…",
     "name": "The.Matrix.1999.1080p.BluRay.x264-GROUP",
+    "tmdb": "matched",
     "tmdbId": 603,
+    "imdbId": "tt0133093",
     "isApproved": false,
     "needsReview": false,
     "posterFailed": false
@@ -49,7 +52,20 @@ The key is the API key of the **Integrations** page. Limits: 30 imports per minu
 }
 ```
 
-`needsReview` is `true` when no category fits, when TMDB failed, or when it has no single certain match. Complete these listings by hand before approving them.
+`tmdb` tells how the lookup went:
+
+| `tmdb` | Meaning |
+| --- | --- |
+| `matched` | Same title, and same year when the release name has one |
+| `uncertain` | Linked to the most likely title: check it |
+| `not-found` | No plausible title. Fill the listing by hand |
+| `disabled` | `TMDB_API_KEY` is not set on the server |
+| `failed` | TMDB did not answer, or refused the key: see the server log |
+| `not-video` | Music, books, games, software: no lookup |
+
+`needsReview` is `true` when a video is not `matched`, or when no category fits.
+
+To rebuild a pending listing, for example after setting the key, reject it and import the torrent again.
 
 ## Duplicates
 
