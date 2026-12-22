@@ -100,6 +100,7 @@ describe('request bodies', () => {
     expect(bodyProblem({ method: 'POST', upload: true, contentType: 'application/json', contentLength: '5000000' })?.statusCode).toBe(413);
 
     expect(isUploadRoute('POST', '/api/torrents')).toBe(true);
+    expect(isUploadRoute('POST', '/api/torrents/import')).toBe(true);
     expect(isUploadRoute('POST', '/api/admin/trophies')).toBe(true);
     expect(isUploadRoute('PUT', '/api/admin/trophies')).toBe(false);
     expect(isUploadRoute('POST', '/api/upload-assistant/screenshot')).toBe(false);

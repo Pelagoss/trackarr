@@ -62,6 +62,7 @@ export default defineConfig({
         'two-factor': 'Account security',
         'upload-assistant': 'Upload assistant',
         'cross-seed': 'Cross-seed & recovery',
+        'auto-import': 'Automatic import',
         posters: 'Posters',
       }),
       section('Privacy & security', {

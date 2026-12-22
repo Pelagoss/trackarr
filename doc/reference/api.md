@@ -87,6 +87,14 @@ GET /api/torrents/{id}/download
 
 Returns the `.torrent` file with the user's passkey embedded.
 
+#### Import a Torrent
+
+```
+POST /api/torrents/import
+```
+
+Creates a listing that waits for review from a `.torrent` of another tracker, unless the release already exists. Accepts an API key (`Authorization: Bearer tk_...`). See [Automatic import](../guide/auto-import).
+
 ### User
 
 #### Get Current User

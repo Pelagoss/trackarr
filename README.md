@@ -46,6 +46,7 @@
 | Paid sign-up in Bitcoin, Monero or Solana     | On-chain payment checks, no processor, no spend key |
 | Upload assistant: .torrent, MediaInfo, screens, BBCode | Web or CLI, one file or folder in, published torrent out |
 | [Cross-seeding and recovery](doc/guide/cross-seed.md) | Batch matching, editable release drafts, optional TMDB artwork and qBittorrent 5 import |
+| [Automatic import](doc/guide/auto-import.md) | API for torrent clients: duplicate check, then a pre-filled listing that waits for review |
 | [Catalogue federation](doc/guide/federation.md) (admin pilot) | Optional private v1 metadata exchange, [transfer limits](doc/guide/federation-operations.md#transfer-limits), [copy protection](doc/guide/federation-operations.md#copy-protection) and [manual succession](doc/guide/federation-operations.md#manual-catalogue-succession). Check [compatibility and rollback](doc/guide/federation-release.md) before upgrading either partner. |
 
 | **Security**                     | **Emergency**                                |
