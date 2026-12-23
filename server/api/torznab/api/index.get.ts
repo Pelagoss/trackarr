@@ -9,6 +9,7 @@
  * - movie: Movie-specific search
  */
 
+import { holdsSeason } from '~~/server/utils/seasonSearch';
 import type { H3Event } from 'h3';
 import { z } from 'zod';
 import { db, schema } from '../../../db';
@@ -211,22 +212,14 @@ async function handleTvSearch(
   const hasId = Boolean(query.tvdbid || query.imdbid || query.tmdbid);
   let searchQuery = hasId ? '' : query.q || '';
 
-  if (query.season) {
-    // Format: S01 or S1
-    const seasonNum = parseInt(query.season, 10);
-    if (!isNaN(seasonNum)) {
-      const seasonStr = `S${seasonNum.toString().padStart(2, '0')}`;
-      searchQuery += ` ${seasonStr}`;
-    }
-  }
-
-  if (query.ep) {
-    // Format: E01 or E1
-    const epNum = parseInt(query.ep, 10);
-    if (!isNaN(epNum)) {
-      const epStr = `E${epNum.toString().padStart(2, '0')}`;
-      searchQuery += epStr; // No space, directly after season
-    }
+  const season = parseInt(query.season ?? '', 10);
+  const episode = parseInt(query.ep ?? '', 10);
+  let wholeSeason: number | undefined;
+  if (!isNaN(season) && !isNaN(episode)) {
+    // Format: S01E01
+    searchQuery += ` S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
+  } else if (!isNaN(season)) {
+    wholeSeason = season;
   }
 
   // Force TV categories if none specified
@@ -234,7 +227,7 @@ async function handleTvSearch(
     query.cat = '5000'; // TV main category
   }
 
-  return performSearch(event, { ...query, q: searchQuery.trim() }, user);
+  return performSearch(event, { ...query, q: searchQuery.trim() }, user, wholeSeason);
 }
 
 /**
@@ -263,7 +256,8 @@ async function handleMovieSearch(
 async function performSearch(
   event: H3Event,
   query: z.infer<typeof torznabQuerySchema>,
-  user: TorznabUser
+  user: TorznabUser,
+  season?: number
 ) {
   const baseUrl = getRequestURL(event).origin;
   const conditions = [];
@@ -281,6 +275,8 @@ async function performSearch(
       );
     }
   }
+
+  if (season !== undefined) conditions.push(holdsSeason(season));
 
   // External database IDs (#47). An unparsable ID matches nothing rather
   // than falling back to every torrent.

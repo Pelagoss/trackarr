@@ -99,7 +99,7 @@ curl "https://your-tracker.com/api/torznab/api?t=tvsearch&apikey=YOUR_API_KEY&q=
 
 | Parameter | Type   | Description    |
 | --------- | ------ | -------------- |
-| `season`  | string | Season number  |
+| `season`  | string | Season number. Without `ep`, also returns packs holding this season (`iNTEGRALE`, `COMPLETE`, `S01-S10`) |
 | `ep`      | string | Episode number |
 
 ### Movie Search (`t=movie`)
