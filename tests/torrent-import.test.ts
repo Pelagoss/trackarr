@@ -91,6 +91,23 @@ describe('unattended torrent import', () => {
     expect(row.torrentData.includes('secret')).toBe(false);
   });
 
+  it('gives a release its own info hash, the same whoever imports it from any tracker', async () => {
+    const original = prepareSeed(torrent(), 'cross-seed', 'new.example').original;
+    const hashes = new Set<string>();
+    for (const changes of [{}, { source: 'another tracker' }, { source: undefined, entropy: 'x' }]) {
+      const info = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
+      const file = bencode.decode(torrent(info));
+      if ('source' in changes && changes.source === undefined) delete file.info.source;
+      file.announce = 'https://tracker.invalid/' + hashes.size;
+      rows = [[], [movies]];
+      inserted = [];
+      await send({ file: Buffer.from(bencode.encode(file)) });
+      hashes.add(inserted.find((value) => value.torrentData)!.infoHash);
+    }
+    expect(hashes.size).toBe(1);
+    expect(hashes).not.toContain(original);
+  });
+
   it.each([['hash', 0], ['content', 1], ['name', 2]])('refuses a duplicate by %s without writing', async (match, before) => {
     rows = [[], [movies], ...Array(before).fill([]), [saved]];
     expect(await send()).toEqual({
