@@ -5,6 +5,7 @@
 - The listing always **waits for review**, even when you are an administrator. Only you and staff see it until a moderator approves it on **Moderation → Pending**.
 - The title is looked up on TMDB: poster, synopsis, genres, director, cast, rating and trailer. The page links to TMDB, IMDb and TheTVDB. This needs [`TMDB_API_KEY`](./posters) on the server. Without it, the listing only holds what the release name tells.
 - Resolution, codecs, languages, release group and file list come from the `.torrent`.
+- A pack of several seasons gets them in its name, read from its files: `Show.iNTEGRALE.MULTi` becomes `Show.iNTEGRALE.S01-S11.MULTi`. The name is kept when it already has a season, or when a season is missing in between.
 - The announce URL, passkey and comments of the other tracker are never stored.
 
 Your account needs the upload permission. Only import what you are allowed to share: many private trackers forbid it for some releases.

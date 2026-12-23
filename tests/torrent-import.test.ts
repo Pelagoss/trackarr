@@ -150,6 +150,16 @@ describe('unattended torrent import', () => {
     expect(result.data.description).toContain('[*]Livre 1/a.avi');
   });
 
+  it('adds the seasons of a pack to its name', async () => {
+    rows = [[], [movies]];
+    const files = [1, 2, 3].map((n) => ({ length: n, path: [`Show.S0${n}E01.mkv`] }));
+    const info: Record<string, unknown> = { private: 1, name: 'Show.iNTEGRALE.MULTi.1080p-GRP', 'piece length': 16384, pieces: Buffer.alloc(20, 1), files };
+    const result = await send({ file: Buffer.from(bencode.encode({ info })) });
+    expect(result.data.name).toBe('Show.iNTEGRALE.S01-S03.MULTi.1080p-GRP');
+    expect(inserted.find((value) => value.torrentData)!.name).toBe(result.data.name);
+    expect(matchRelease).toHaveBeenCalledWith({ title: 'Show', year: null, kind: 'tv' }, 'en');
+  });
+
   it('previews without writing, and refuses bad input', async () => {
     rows = [[], [movies]];
     expect(await send({ query: { dryRun: '1' } })).toMatchObject({ status: 'new', data: { tmdbId: 603 } });

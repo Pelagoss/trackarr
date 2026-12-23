@@ -13,6 +13,7 @@ import { requireUploader } from '../../utils/uploaderAuth';
 import { canAccessTorrent } from '../../../shared/utils/contentRights';
 import { MAX_TORRENT_BYTES, prepareSeed } from '../../../shared/utils/release/crossSeed';
 import { DESCRIPTION_LANGUAGES } from '../../../shared/utils/release/labels';
+import { nameSeasons } from '../../../shared/utils/release/seasonPack';
 import { categoryFor, createSeedDraft, describeSeed, videoCategory } from '../../../shared/utils/release/seedDraft';
 
 const querySchema = z.object({
@@ -24,7 +25,8 @@ const querySchema = z.object({
 interface Release {
   hashes: string[];
   fingerprint: string;
-  name: string;
+  /** With and without the seasons added by the import */
+  names: string[];
   size: number;
 }
 
@@ -35,7 +37,7 @@ const MAX_LISTED_FILES = 200;
 /** Paths inside the torrent, without its root folder. prepareSeed validated them */
 function listFiles(torrent: Uint8Array) {
   const files: { length: number; path: Uint8Array[] }[] = bencode.decode(Buffer.from(torrent)).info.files ?? [];
-  return files.slice(0, MAX_LISTED_FILES).map((file) => ({
+  return files.map((file) => ({
     path: file.path.map((part) => Buffer.from(part).toString('utf8')).join('/'), size: file.length,
   }));
 }
@@ -57,7 +59,7 @@ async function findDuplicate(conn: typeof db | Tx, release: Release) {
     .where(eq(f.fingerprint, release.fingerprint)).limit(1);
   if (content) return { match: 'content', torrent: content };
   const [named] = await conn.select(fields).from(t)
-    .where(and(eq(t.name, release.name), eq(t.size, release.size))).limit(1);
+    .where(and(inArray(t.name, release.names), eq(t.size, release.size))).limit(1);
   return named ? { match: 'name', torrent: named } : null;
 }
 
@@ -101,9 +103,12 @@ export default defineEventHandler(async (event) => {
     newznabId: schema.categories.newznabId, parentId: schema.categories.parentId,
   }).from(schema.categories).orderBy(asc(schema.categories.name));
   const draft = createSeedDraft(item, categories, lang);
+  const files = listFiles(item.torrent);
+  const originalName = draft.name;
+  draft.name = nameSeasons(originalName, files.map((file) => file.path));
 
   const release: Release = {
-    hashes: [item.hash, item.original], fingerprint: item.fingerprint, name: draft.name, size: item.size,
+    hashes: [item.hash, item.original], fingerprint: item.fingerprint, names: [draft.name, originalName], size: item.size,
   };
   const duplicate = ({ match, torrent }: NonNullable<Awaited<ReturnType<typeof findDuplicate>>>) => ({
     success: true,
@@ -138,7 +143,7 @@ export default defineEventHandler(async (event) => {
       draft.categoryId = categoryFor(categories, details.kind === 'tv' ? 'tv' : 'movies', videoCategory(draft.release.resolution));
     }
   }
-  draft.files = listFiles(item.torrent);
+  draft.files = files.slice(0, MAX_LISTED_FILES);
   draft.description = describeSeed(draft);
   // Very long paths: the file list is the part nobody misses
   if (draft.description.length > MAX_DESCRIPTION_LENGTH) {
