@@ -6,18 +6,29 @@ ARG TRACKER_HTTP_URL
 ENV TRACKER_HTTP_URL=${TRACKER_HTTP_URL}
 
 
-# Install dependencies only when needed
-FROM base AS deps
-RUN apk add --no-cache libc6-compat
+# What the scripts below need at runtime: migrations, seeds and content index.
+# The site itself carries its own modules in .output. A script importing
+# another package needs it here. Versions stay those of package-lock.json.
+FROM base AS tools
 WORKDIR /app
-
 COPY package.json package-lock.json ./
-RUN npm ci --only=production
+RUN node -e " \
+    const fs = require('fs'); \
+    const pkg = JSON.parse(fs.readFileSync('package.json')); \
+    const all = { ...pkg.dependencies, ...pkg.devDependencies }; \
+    pkg.dependencies = Object.fromEntries(process.argv.slice(1).map((name) => { \
+      if (!all[name]) throw new Error('Not in package.json: ' + name); \
+      return [name, all[name]]; \
+    })); \
+    delete pkg.devDependencies; \
+    delete pkg.scripts; \
+    fs.writeFileSync('package.json', JSON.stringify(pkg)); \
+    " @noble/hashes bencode drizzle-kit drizzle-orm postgres tsx \
+    && npm install --no-audit --no-fund
 
 # Rebuild the source code only when needed
 FROM base AS builder
 WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 RUN npm ci
@@ -41,7 +52,8 @@ COPY --from=builder --chown=nuxtjs:nodejs /app/drizzle.config.ts ./drizzle.confi
 COPY --from=builder --chown=nuxtjs:nodejs /app/server/db ./server/db
 COPY --from=builder --chown=nuxtjs:nodejs /app/scripts/seed-categories.ts ./scripts/seed-categories.ts
 COPY --from=builder --chown=nuxtjs:nodejs /app/scripts/index-seeds.ts ./scripts/
-COPY --from=builder --chown=nuxtjs:nodejs /app/shared/utils/release/crossSeed.ts /app/shared/utils/release/torrent.ts ./shared/utils/release/
+COPY --from=builder --chown=nuxtjs:nodejs /app/shared/utils/release/crossSeed.ts /app/shared/utils/release/torrent.ts /app/shared/utils/release/torrentFields.ts ./shared/utils/release/
+COPY --from=builder --chown=nuxtjs:nodejs /app/shared/utils/federationLimits.ts ./shared/utils/
 # Optional demo data, only loaded by npm run seed:demo
 COPY --from=builder --chown=nuxtjs:nodejs /app/scripts/seed-demo.ts /app/scripts/demo-data.ts ./scripts/
 COPY --from=builder --chown=nuxtjs:nodejs /app/scripts/demo-banners ./scripts/demo-banners
@@ -53,7 +65,7 @@ COPY --from=builder --chown=nuxtjs:nodejs /app/scripts/db-push.sh ./scripts/db-p
 COPY --from=builder --chown=nuxtjs:nodejs /app/scripts/with-migration-lock.mjs ./scripts/with-migration-lock.mjs
 COPY --from=builder --chown=nuxtjs:nodejs /app/scripts/apply-sql-migrations.mjs ./scripts/apply-sql-migrations.mjs
 COPY --from=builder --chown=nuxtjs:nodejs /app/scripts/entrypoint.sh ./scripts/entrypoint.sh
-COPY --from=builder --chown=nuxtjs:nodejs /app/node_modules ./node_modules
+COPY --from=tools --chown=nuxtjs:nodejs /app/node_modules ./node_modules
 
 
 RUN mkdir -p /app/public/uploads && \
