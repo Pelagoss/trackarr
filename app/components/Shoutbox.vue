@@ -1,11 +1,11 @@
 <template>
-  <section class="chat" :aria-label="t('shoutbox.title')">
+  <section ref="root" class="chat" :class="{ embedded }" :aria-label="t('shoutbox.title')">
     <aside class="rooms card">
-      <h1 class="flex items-center gap-2 font-semibold text-xl">
+      <component :is="embedded ? 'h2' : 'h1'" class="room-title flex items-center gap-2 font-semibold text-xl">
         <Icon name="ph:chats-circle-duotone" class="text-free text-2xl" />
         {{ t('shoutbox.title') }}
-      </h1>
-      <h2 class="text-xs font-medium text-text-muted">{{ t('shoutbox.channels') }}</h2>
+      </component>
+      <p class="room-label text-xs font-medium text-text-muted">{{ t('shoutbox.channels') }}</p>
       <nav :aria-label="t('shoutbox.channels')">
         <button v-for="c in channels" :key="c.id" type="button" class="room"
           :aria-pressed="c.id === activeId" :aria-label="c.name"
@@ -42,6 +42,7 @@
           <p v-if="!feed.messages.length" class="text-sm text-text-muted p-3">{{ t('shoutbox.empty') }}</p>
           <article
             v-for="m in feed.messages"
+            :id="`shout-${m.id}`"
             :key="m.id"
             class="group relative flex gap-3 rounded px-2 py-2.5 hover:bg-bg-hover/50"
           >
@@ -64,6 +65,7 @@
                 </span>
                 <time class="num text-2xs text-text-muted shrink-0" :datetime="m.createdAt" :title="formatFull(m.createdAt)">{{ formatTime(m.createdAt) }}</time>
               </div>
+              <ReplyQuote v-if="m.quote" :quote="m.quote" class="mt-1" @click="showOriginal(m.quote.id)" />
               <!-- Plain text: interpolated, never rendered as HTML -->
               <p v-if="m.body !== null" class="text-sm text-text-primary whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed mt-0.5">{{ m.body }}</p>
               <p v-else class="text-sm italic text-text-muted">
@@ -126,7 +128,17 @@
             </div>
 
             <!-- Message actions -->
-            <div v-if="m.canDelete || canMute(m)" class="message-tools absolute end-1 top-1 flex gap-0.5 card px-1 py-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+            <div v-if="canReply(m) || m.canDelete || canMute(m)" class="message-tools absolute end-1 top-1 flex gap-0.5 card px-1 py-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+              <button
+                v-if="canReply(m)"
+                type="button"
+                class="p-1 rounded btn-ghost"
+                :title="t('replies.replyTo', { name: m.author.username })"
+                :aria-label="t('replies.replyTo', { name: m.author.username })"
+                @click="startReply(m)"
+              >
+                <Icon name="ph:arrow-bend-up-left" class="block text-xs rtl:-scale-x-100" />
+              </button>
               <button
                 v-if="canMute(m)"
                 type="button"
@@ -158,8 +170,10 @@
           <Icon name="ph:speaker-simple-slash" class="me-1 -mt-0.5" aria-hidden="true" />{{ t('shoutbox.mutedUntil', { date: formatFull(mutedUntil) }) }}
         </p>
         <p v-else-if="active && !active.canWrite" class="text-sm text-text-muted px-1 py-1.5">{{ t('shoutbox.readOnly') }}</p>
-        <form v-else-if="active" class="flex items-end gap-2" @submit.prevent="send">
+        <ReplyingTo v-if="active?.canWrite && !mutedUntil" class="mb-2 px-1" :name="replyingTo?.name" @cancel="replyingTo = null" />
+        <form v-if="active?.canWrite && !mutedUntil" class="flex items-end gap-2" @submit.prevent="send">
           <textarea
+            ref="field"
             v-model="draft"
             rows="1"
             class="input flex-1 min-w-0 resize-none max-h-28"
@@ -168,6 +182,7 @@
             :aria-label="t('shoutbox.placeholder', { channel: active.name })"
             @input="autoGrow"
             @keydown.enter.exact.prevent="send"
+            @keydown.esc="replyingTo = null"
           />
           <button type="submit" class="btn btn-primary shrink-0" :disabled="sending || !draft.trim()" :aria-label="t('shoutbox.send')">
             <Icon name="ph:paper-plane-right-fill" class="rtl:-scale-x-100" aria-hidden="true" />
@@ -180,6 +195,7 @@
 </template>
 
 <script setup lang="ts">
+import { useElementVisibility } from '@vueuse/core';
 import { createPollSchedule } from '~/utils/polling';
 
 interface Channel {
@@ -203,6 +219,7 @@ interface Shout {
   author: { id: string; username: string; avatarUrl: string | null; color: string | null; isStaff: boolean;
     staffRole: 'admin'|'moderator'|null; outfit?: import('~~/shared/utils/cosmetics').Outfit; icon?:number; image?:string|null };
   reactions: Reaction[];
+  quote?: import('~~/shared/utils/replies').Quote;
   canDelete: boolean;
 }
 interface Feed {
@@ -215,7 +232,9 @@ interface Feed {
 type FeedResponse = { version: string | null } & ({ unchanged: true } | (Feed & { unchanged?: undefined }));
 
 const MAX_LENGTH = 500;
-const POLL_MS = 4000;
+// On the home page every open dashboard polls: ask half as often there
+const props = defineProps<{ embedded?: boolean }>();
+const POLL_MS = props.embedded ? 8000 : 4000;
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🎉', '🔥', '👀', '🙏', '👏', '💯', '🚀', '🤔', '😍', '👎', '✅'];
 const MUTE_DURATIONS = [10, 60, 1440, 10080] as const;
 const STORAGE_KEY = 'shoutbox:channel';
@@ -232,6 +251,8 @@ const version = ref<string | null>(null);
 const loadError = ref('');
 const error = ref('');
 const draft = ref('');
+const field = ref<HTMLTextAreaElement | null>(null);
+const replyingTo = ref<{ id: string; name: string } | null>(null);
 const sending = ref(false);
 const loadingOlder = ref(false);
 const pickerFor = ref<string | null>(null);
@@ -353,7 +374,7 @@ function selectChannel(id: string) {
   if (id === activeId.value) return;
   activeId.value = id;
   const slug = channels.value.find(channel => channel.id === id)?.slug;
-  if (slug) navigateTo({ path: route.path, query: { ...route.query, channel: slug } }, { replace: true });
+  if (slug && !props.embedded) navigateTo({ path: route.path, query: { ...route.query, channel: slug } }, { replace: true });
   try {
     localStorage.setItem(STORAGE_KEY, id);
   } catch {
@@ -367,10 +388,12 @@ watch(() => route.query.channel, slug => {
   if (match) activeId.value = match.id;
 });
 
-const drafts = new Map<string, string>();
+const drafts = new Map<string, { text: string; reply: typeof replyingTo.value }>();
 watch(activeId, (next, previous) => {
-  if (previous) drafts.set(previous, draft.value);
-  draft.value = next ? drafts.get(next) ?? '' : '';
+  if (previous) drafts.set(previous, { text: draft.value, reply: replyingTo.value });
+  const kept = next ? drafts.get(next) : undefined;
+  draft.value = kept?.text ?? '';
+  replyingTo.value = kept?.reply ?? null;
   stickToBottom.value = true;
   feed.value = null;
   version.value = null;
@@ -388,14 +411,17 @@ async function send() {
   const body = draft.value.trim();
   if (!body || !activeId.value || sending.value) return;
   const channelId = activeId.value;
+  const reply = replyingTo.value;
   sending.value = true;
   error.value = '';
   try {
-    await $fetch(`/api/shoutbox/channels/${activeId.value}/messages`, { method: 'POST', body: { body } });
+    await $fetch(`/api/shoutbox/channels/${activeId.value}/messages`, { method: 'POST', body: { body, replyTo: reply?.id } });
     if (active.value?.slug === 'announcements') void refreshNuxtData('member-notices');
     drafts.delete(channelId);
     if (channelId !== activeId.value) return;
     draft.value = '';
+    // Unless another message was picked meanwhile
+    if (replyingTo.value === reply) replyingTo.value = null;
     stickToBottom.value = true;
     await loadFeed(false);
   } catch (err) {
@@ -405,6 +431,29 @@ async function send() {
     if (until) mutedUntil.value = until;
   } finally {
     sending.value = false;
+  }
+}
+
+const canReply = (m: Shout) => Boolean(m.body !== null && feed.value?.canWrite && !mutedUntil.value);
+
+function startReply(m: Shout) {
+  replyingTo.value = { id: m.id, name: m.author.username };
+  field.value?.focus();
+}
+
+/** Show the message a reply quotes, loading earlier ones when needed */
+const MAX_LOOKBACK = 20;
+async function showOriginal(id: string) {
+  const channelId = activeId.value;
+  for (let i = 0; i <= MAX_LOOKBACK; i++) {
+    await nextTick();
+    const element = document.getElementById(`shout-${id}`);
+    if (element) return showMessage(element);
+    const before = feed.value?.messages[0]?.id;
+    if (i === MAX_LOOKBACK || !feed.value?.hasMore || loadingOlder.value) return;
+    await loadOlder();
+    // Failed, or the member moved to another channel
+    if (channelId !== activeId.value || feed.value?.messages[0]?.id === before) return;
   }
 }
 
@@ -485,19 +534,26 @@ const formatFull = (iso: string) =>
 // empty response
 // ---------------------------------------------------------------------------
 
+const root = ref<HTMLElement | null>(null);
+// Embedded: nothing is asked until the block scrolls into view
+const onScreen = useElementVisibility(root);
+const watching = () => document.visibilityState === 'visible' && (!props.embedded || onScreen.value);
 let poll: ReturnType<typeof setInterval> | undefined;
 let channelsPoll: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
   // Timers first: if the member leaves before the channels load, onUnmounted
   // still finds and clears them
   poll = setInterval(() => {
-    if (document.visibilityState === 'visible' && feedPoll.due()) loadFeed(false);
+    if (watching() && feedPoll.due()) loadFeed(false);
   }, POLL_MS);
   // Rights, new channels and mutes change rarely
   channelsPoll = setInterval(() => {
-    if (document.visibilityState === 'visible') loadChannels();
+    if (watching()) loadChannels();
   }, 60_000);
-  loadChannels();
+  if (!props.embedded) loadChannels();
+});
+watch(onScreen, (visible) => {
+  if (props.embedded && visible && !channels.value.length) loadChannels();
 });
 onUnmounted(() => {
   feedPoll.reset();
@@ -515,8 +571,8 @@ onUnmounted(() => {
 .chat { display:grid; grid-template-columns:clamp(210px,19vw,286px) minmax(0,1fr); gap:18px; height:calc(100dvh - 8rem); min-height:26rem }
 .rooms,.conversation { min-height:0; display:flex; flex-direction:column; overflow:hidden }
 .rooms { padding:14px; gap:8px }
-.rooms h1 { padding:8px 8px 20px; letter-spacing:-.03em }
-.rooms h2 { padding:0 10px 4px; letter-spacing:.06em; text-transform:uppercase }
+.room-title { padding:8px 8px 20px; letter-spacing:-.03em }
+.room-label { padding:0 10px 4px; letter-spacing:.06em; text-transform:uppercase }
 .rooms nav { display:flex; flex-direction:column; gap:5px; overflow:auto }
 .room { text-align:start; display:flex; align-items:center; gap:12px; padding:13px 10px; border-radius:var(--room-radius, var(--radius)); color:rgb(var(--ink-2)); transition:background .2s }
 .room:hover { background:rgb(var(--hover)) }
@@ -540,7 +596,7 @@ onUnmounted(() => {
 @media (max-width:767px) {
   .chat { display:flex; flex-direction:column; gap:10px; height:calc(100dvh - 6.5rem); min-height:20rem }
   .rooms { padding:6px; flex:none }
-  .rooms h1,.rooms h2,.room .text-xs { display:none }
+  .room-title,.room-label,.room .text-xs { display:none }
   .rooms nav { flex-direction:row }
   .room { max-width:85%; flex:none; gap:7px; padding:9px 12px }
   .conversation { flex:1 }
@@ -548,4 +604,12 @@ onUnmounted(() => {
   .feed { padding:8px 4px }
   .composer { padding:8px }
 }
+
+.chat.embedded { display:flex; flex-direction:column; gap:10px; height:var(--chat-height,32rem); min-height:0 }
+.embedded .rooms { padding:8px 14px; flex:none; flex-direction:row; align-items:center; gap:16px }
+.embedded .room-title { padding:0; font-size:16px; flex:none }
+.embedded .room-label,.embedded .room .text-xs,.embedded .conversation header { display:none }
+.embedded .rooms nav { flex-direction:row; min-width:0 }
+.embedded .room { flex:none; gap:7px; padding:7px 11px }
+.embedded .conversation { flex:1 }
 </style>

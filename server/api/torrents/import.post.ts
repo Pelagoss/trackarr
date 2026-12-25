@@ -6,6 +6,7 @@ import { db, schema } from '../../db';
 import { awardUploadBonus, type Tx } from '../../utils/bonus';
 import { lockRoleRules, refreshMemberRoles, requireRolePermission } from '../../utils/memberRoles';
 import { PANIC_LOCK_ID } from '../../utils/panic';
+import { recordApprovedUpload } from '../../utils/quests';
 import { rateLimit } from '../../utils/rateLimit';
 import { batchPoster, matchRelease, tmdbDetails, tmdbEnabled } from '../../utils/tmdb';
 import { normalizeTorrent } from '../../utils/torrentFile';
@@ -214,7 +215,10 @@ export default defineEventHandler(async (event) => {
     if (!created) throw createError({ statusCode: 409, message: 'Concurrent upload, try again' });
     await tx.insert(f).values({ infoHash: normalized.infoHash, fingerprint: item.fingerprint });
     await tx.insert(schema.torrentStats).values({ infoHash: normalized.infoHash });
-    if (isApproved) await refreshMemberRoles(tx, [user.id]);
+    if (isApproved) {
+      await recordApprovedUpload(tx, user.id);
+      await refreshMemberRoles(tx, [user.id]);
+    }
     return null;
   });
   if (raced) return duplicate(raced);

@@ -5,6 +5,7 @@
 
 import { equippedStyles } from './cosmetics';
 import { memberStyles } from './trophies';
+import { canViewProfileSection } from './profilePrivacy';
 import type { H3Event } from 'h3';
 import { randomUUID } from 'crypto';
 import { and, asc, desc, eq, gt, inArray, isNull, lt } from 'drizzle-orm';
@@ -12,6 +13,7 @@ import { db, schema } from '../db';
 import { redis } from '../redis/client';
 import { SETTINGS_KEYS, getSetting, isShoutboxEnabled, setSetting } from './settings';
 import { validateParam, uuidSchema } from './schemas';
+import { shoutQuotes } from './replies';
 import type { AuthUserState } from './adminAuth';
 import {
   canDeleteShout,
@@ -177,6 +179,7 @@ export async function loadShouts(
       id: m.id,
       userId: m.userId,
       body: m.body,
+      replyTo: m.replyTo,
       createdAt: m.createdAt,
       deletedAt: m.deletedAt,
       deletedBy: m.deletedBy,
@@ -211,12 +214,20 @@ export async function loadShouts(
   const reactions = summarizeReactions(reactionRows, viewer.id);
 
   const authors = [...new Set(page.map(row => row.userId))];
-  const [outfits, styles] = await Promise.all([equippedStyles(authors), memberStyles(authors)]);
+  const [outfits, styles, quotes] = await Promise.all([equippedStyles(authors), memberStyles(authors), shoutQuotes(page)]);
   const messages = page.map((row) => {
     const deleted = row.deletedAt !== null;
+    const style = styles.get(row.userId);
+    const canSeeShowcase = canViewProfileSection(
+      { privateProfile: style?.privateProfile, profilePrivacy: style?.profilePrivacy },
+      'trophiesShowcase',
+      viewer.id === row.userId,
+      isStaff(viewer),
+    );
     return {
       id: row.id,
       body: deleted ? null : row.body,
+      quote: !deleted && row.replyTo ? quotes.get(row.replyTo) : undefined,
       createdAt: row.createdAt,
       // Who removed it: the author, or the moderation
       deleted: deleted ? (row.deletedBy === row.userId ? 'author' : 'moderation') : null,
@@ -226,9 +237,11 @@ export async function loadShouts(
         avatarUrl: row.avatarUrl,
         color: row.roleColor,
         staffRole: row.isAdmin ? 'admin' : row.isModerator ? 'moderator' : null,
-        outfit: outfits.get(row.userId),
-        icon: styles.get(row.userId)?.icon,
-        image: styles.get(row.userId)?.image,
+        ...(canSeeShowcase ? {
+          outfit: outfits.get(row.userId),
+          icon: style?.icon,
+          image: style?.image,
+        } : {}),
         isStaff: isStaff(row),
       },
       reactions: deleted ? [] : (reactions.get(row.id) ?? []),

@@ -441,6 +441,8 @@
     "night": "Mensajes en el foro entre las 0 y las 5 UTC",
     "bioLength": "Caracteres en la biografía",
     "purchases": "Compras con puntos",
+    "streak": "Racha de siembra más larga",
+    "quest": "Otorgado por misiones y rachas de seed",
     "categories": "Categorías distintas de subidas aprobadas",
     "avatar": "Avatar añadido",
 
@@ -1247,6 +1249,8 @@
       "taglineDefault": "Texto por defecto",
       "resetTagline": "Usar el predeterminado",
       "resetLinks": "Restaurar enlaces por defecto",
+      "iconSize": "Tamaño de los iconos",
+      "iconSizeDescription": "Tamaño en píxeles de los iconos del pie de página.",
       "save": "Guardar pie de página",
       "saved": "Guardado",
       "invalid": "Cada enlace necesita una etiqueta y una URL http(s) o mailto."
@@ -1347,6 +1351,9 @@
     }
   },
   "dashboard": {
+    "online": "Miembros en línea",
+    "onlineWindow": "Activos en los últimos dos minutos",
+    "onlineEmpty": "No hay miembros visibles en línea.",
     "greeting": {
       "morning": "Buenos días, {name}",
       "afternoon": "Buenas tardes, {name}",

@@ -441,6 +441,8 @@
     "night": "Messages du forum entre 0 h et 5 h UTC",
     "bioLength": "Caractères dans la bio",
     "purchases": "Achats en points",
+    "streak": "Plus longue série de seed",
+    "quest": "Donné par les quêtes et séries de seed",
     "categories": "Catégories distinctes des uploads approuvés",
     "avatar": "Avatar ajouté",
 
@@ -1247,6 +1249,8 @@
       "taglineDefault": "Texte par défaut",
       "resetTagline": "Utiliser le texte par défaut",
       "resetLinks": "Restaurer les liens par défaut",
+      "iconSize": "Taille des icônes",
+      "iconSizeDescription": "Taille des icônes du footer en pixels.",
       "save": "Enregistrer le footer",
       "saved": "Enregistré",
       "invalid": "Chaque lien doit avoir un libellé et une URL http(s) ou mailto."
@@ -1347,6 +1351,9 @@
     }
   },
   "dashboard": {
+    "online": "Membres en ligne",
+    "onlineWindow": "Actifs ces deux dernières minutes",
+    "onlineEmpty": "Aucun membre visible en ligne.",
     "greeting": {
       "morning": "Bonjour, {name}",
       "afternoon": "Bon après-midi, {name}",

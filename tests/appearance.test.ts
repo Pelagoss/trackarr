@@ -5,6 +5,7 @@ import {
   THEME_PRESETS,
   THEME_TOKENS,
   appearanceSchema,
+  homeSchema,
   buildOverrideTree,
   buildThemeCss,
   hexToChannels,
@@ -19,6 +20,29 @@ import {
 const ctx = (named: Record<string, unknown> = {}, index = 0): OverrideMessageContext => ({
   named: (key) => named[key],
   plural: (messages) => messages[Math.min(index, messages.length - 1)]!,
+});
+
+describe('custom quest artwork', () => {
+  const home = {
+    ...DEFAULT_APPEARANCE.home,
+    sections: [{ id: 'quests', visible: true, options: { questBackdrop: 'custom' } }],
+    questImage: '/uploads/quest-0123456789abcdef.webp', questFocus: 0,
+  };
+
+  it('retains the selection and crop through publication', () => {
+    const saved = parseAppearance(JSON.stringify({ ...DEFAULT_APPEARANCE, home }));
+    expect(saved.home).toMatchObject(home);
+    expect(homeSchema.safeParse({ ...home, questImage: null, sections: undefined }).success).toBe(true);
+  });
+
+  it('rejects external, temporary and unrelated paths and invalid crops', () => {
+    for (const questImage of ['blob:test', 'https://example.org/bg.jpg', '/uploads/avatar-0123456789abcdef.webp', home.questImage + '?v=1']) {
+      expect(homeSchema.safeParse({ ...home, questImage }).success).toBe(false);
+    }
+    for (const questFocus of [-1, 101, 2.5]) {
+      expect(homeSchema.safeParse({ ...home, questFocus }).success).toBe(false);
+    }
+  });
 });
 
 describe('parseAppearance', () => {
@@ -86,6 +110,26 @@ describe('palettes', () => {
           expect(THEME_TOKENS, `${name}.${token}`).toContain(token);
           expect(value, `${name}.${token}`).toMatch(/^#[0-9a-f]{6}$/);
         }
+      }
+    }
+  });
+
+  it('every preset stays readable in both themes', () => {
+    const luminance = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+    const contrast = (a: string, b: string) => {
+      const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p) as [number, number];
+      return (x + 0.05) / (y + 0.05);
+    };
+    for (const preset of Object.keys(THEME_PRESETS)) {
+      for (const [mode, palette] of Object.entries(resolvePalettes({ ...DEFAULT_APPEARANCE, preset }))) {
+        for (const back of [palette.bg, palette.surface]) {
+          for (const [token, least] of [['ink', 7], ['ink-2', 4.5], ['ink-3', 4], ['free', 4], ['seed', 3], ['leech', 3], ['danger', 3]] as const) {
+            expect(contrast(palette[token], back), `${preset} ${mode} ${token}`).toBeGreaterThanOrEqual(least);
+          }
+        }
+        expect(contrast(palette.contrast, palette['contrast-inv']), `${preset} ${mode} button`).toBeGreaterThanOrEqual(7);
       }
     }
   });

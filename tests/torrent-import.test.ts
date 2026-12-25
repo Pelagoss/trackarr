@@ -26,6 +26,7 @@ describe('unattended torrent import', () => {
   let role: { allowed: boolean; skip: boolean } | undefined;
   const awardUploadBonus = vi.fn();
   const refreshMemberRoles = vi.fn();
+  const recordApprovedUpload = vi.fn();
   const matchRelease = vi.fn();
   const tmdbDetails = vi.fn();
   let enabled = true;
@@ -38,6 +39,7 @@ describe('unattended torrent import', () => {
     role = undefined;
     awardUploadBonus.mockReset().mockResolvedValue(undefined);
     refreshMemberRoles.mockReset();
+    recordApprovedUpload.mockReset();
     matchRelease.mockReset().mockResolvedValue({ title: { id: 603, kind: 'movie' }, certain: true });
     tmdbDetails.mockReset().mockResolvedValue(matrix);
     const select = () => {
@@ -61,6 +63,7 @@ describe('unattended torrent import', () => {
     vi.doMock('../server/utils/memberRoles', () => ({
       requireRolePermission: async () => role, lockRoleRules: vi.fn(), refreshMemberRoles,
     }));
+    vi.doMock('../server/utils/quests', () => ({ recordApprovedUpload }));
     vi.doMock('../server/utils/bonus', () => ({ awardUploadBonus }));
     vi.doMock('../server/utils/uploaderAuth', () => ({ requireUploader: async () => user }));
     vi.doMock('../server/utils/tmdb', () => ({
@@ -135,6 +138,7 @@ describe('unattended torrent import', () => {
     expect(inserted.find((value) => value.torrentData)!.isApproved).toBe(isApproved);
     expect(awardUploadBonus).toHaveBeenCalledTimes(isApproved ? 1 : 0);
     expect(refreshMemberRoles).toHaveBeenCalledTimes(isApproved ? 1 : 0);
+    expect(recordApprovedUpload).toHaveBeenCalledTimes(isApproved ? 1 : 0);
   });
 
   it('keeps an import without category pending', async () => {

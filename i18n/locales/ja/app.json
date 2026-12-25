@@ -441,6 +441,8 @@
     "night": "UTC 0〜5時のフォーラム投稿",
     "bioLength": "自己紹介の文字数",
     "purchases": "ポイント購入回数",
+    "streak": "最長シード連続日数",
+    "quest": "クエストとシード連続記録で付与",
     "categories": "承認済みアップロードのカテゴリー数",
     "avatar": "アバター設定",
 
@@ -1247,6 +1249,8 @@
       "taglineDefault": "デフォルトのテキスト",
       "resetTagline": "デフォルトを使用",
       "resetLinks": "デフォルトのリンクに戻す",
+      "iconSize": "アイコンのサイズ",
+      "iconSizeDescription": "フッターのアイコンのサイズ（ピクセル単位）。",
       "save": "フッターを保存",
       "saved": "保存しました",
       "invalid": "各リンクにはラベルと、http(s) または mailto の URL が必要です。"
@@ -1347,6 +1351,9 @@
     }
   },
   "dashboard": {
+    "online": "オンラインのメンバー",
+    "onlineWindow": "過去2分間にアクティブだったメンバー",
+    "onlineEmpty": "表示できるオンラインのメンバーはいません。",
     "greeting": {
       "morning": "おはようございます、{name} さん",
       "afternoon": "こんにちは、{name} さん",

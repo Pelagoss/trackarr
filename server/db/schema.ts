@@ -5,13 +5,16 @@ import {
   integer,
   bigint,
   boolean,
+  date,
   index,
   uniqueIndex,
+  type AnyPgColumn,
   customType,
   doublePrecision,
   jsonb,
 } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
+import type { PartialProfilePrivacy } from '../../shared/utils/profilePrivacy';
 
 // Custom type for bytea (binary data)
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
@@ -360,6 +363,8 @@ export const torrents = pgTable(
     poster: text('poster'),
     banner: text('banner'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
+    // Set when a pending torrent is approved, empty when published on upload
+    approvedAt: timestamp('approved_at'),
   },
   (table) => [
     uniqueIndex('torrents_info_hash_idx').on(table.infoHash),
@@ -475,11 +480,13 @@ export const forumPosts = pgTable(
       .notNull()
       .references(() => users.id),
     content: text('content').notNull(),
+    // The post this one answers, in the same topic
+    replyTo: text('reply_to').references((): AnyPgColumn => forumPosts.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   // Posts of a topic in order, their count, the last post of each topic
-  (table) => [index('forum_posts_topic_idx').on(table.topicId, table.createdAt), index('forum_posts_author_idx').on(table.authorId)]
+  (table) => [index('forum_posts_reply_idx').on(table.replyTo).where(sql`${table.replyTo} is not null`), index('forum_posts_topic_idx').on(table.topicId, table.createdAt), index('forum_posts_author_idx').on(table.authorId)]
 );
 
 // ============================================================================
@@ -496,11 +503,13 @@ export const torrentComments = pgTable(
       .notNull()
       .references(() => users.id),
     content: text('content').notNull(),
+    // The comment this one answers, on the same torrent
+    replyTo: text('reply_to').references((): AnyPgColumn => torrentComments.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   // Comments of a torrent, in order
-  (table) => [index('torrent_comments_author_idx').on(table.authorId), index('torrent_comments_torrent_idx').on(table.torrentId, table.createdAt)]
+  (table) => [index('torrent_comments_reply_idx').on(table.replyTo).where(sql`${table.replyTo} is not null`), index('torrent_comments_author_idx').on(table.authorId), index('torrent_comments_torrent_idx').on(table.torrentId, table.createdAt)]
 );
 
 // ============================================================================
@@ -1164,12 +1173,14 @@ export const shoutMessages = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     body: text('body').notNull(),
+    // The message this one answers, in the same channel
+    replyTo: text('reply_to').references((): AnyPgColumn => shoutMessages.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     // Soft delete: the line stays, the text is never sent again
     deletedAt: timestamp('deleted_at'),
     deletedBy: text('deleted_by'),
   },
-  (table) => [index('shout_messages_channel_idx').on(table.channelId, table.createdAt)]
+  (table) => [index('shout_messages_reply_idx').on(table.replyTo).where(sql`${table.replyTo} is not null`), index('shout_messages_channel_idx').on(table.channelId, table.createdAt)]
 );
 
 export const shoutReactions = pgTable(
@@ -1215,6 +1226,7 @@ export type NewPanicState = typeof panicState.$inferInsert;
 export const memberPreferences = pgTable('member_preferences', {
   userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
   privateProfile: boolean('private_profile').notNull().default(false),
+  profilePrivacy: jsonb('profile_privacy').$type<PartialProfilePrivacy>().notNull().default({}),
   bio: text('bio').notNull().default(''),
   titleId: text('title_id'),
   frameId: text('frame_id'),
@@ -1255,8 +1267,77 @@ export const memberCosmetics = pgTable('member_cosmetics', {
   equipped: boolean('equipped').notNull().default(false),
 }, table => [uniqueIndex('cosmetic_owner_idx').on(table.userId, table.type, table.variant)]);
 
+// ============================================================================
+// Seed streaks & quests (issue #265)
+// ============================================================================
+
+export const memberDailyActivity = pgTable('member_daily_activity', {
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  day: date('day', { mode: 'string' }).notNull(),
+  seedSeconds: bigint('seed_seconds', { mode: 'number' }).notNull().default(0),
+  approvedUploads: integer('approved_uploads').notNull().default(0),
+  reseedAnswers: integer('reseed_answers').notNull().default(0),
+}, table => [uniqueIndex('member_daily_activity_pk').on(table.userId, table.day)]);
+
+export const reseedAnswers = pgTable('reseed_answers', {
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  torrentId: text('torrent_id').notNull().references(() => torrents.id, { onDelete: 'cascade' }),
+  callUntil: bigint('call_until', { mode: 'number' }).notNull(),
+  day: date('day', { mode: 'string' }).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, table => [uniqueIndex('reseed_answers_pk').on(table.userId, table.torrentId, table.callUntil)]);
+
+export const quests = pgTable('quests', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  cadence: text('cadence').$type<import('../../shared/utils/quests').QuestCadence>().notNull(),
+  metric: text('metric').$type<import('../../shared/utils/quests').QuestMetric>().notNull(),
+  target: doublePrecision('target').notNull(),
+  rewardPoints: integer('reward_points').notNull().default(0),
+  rewardTrophyId: text('reward_trophy_id').references(() => trophies.id, { onDelete: 'set null' }),
+  enabled: boolean('enabled').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, table => [index('quests_enabled_idx').on(table.enabled, table.cadence, table.sortOrder)]);
+
+export const questClaims = pgTable('quest_claims', {
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  questId: text('quest_id').notNull().references(() => quests.id, { onDelete: 'cascade' }),
+  periodStart: date('period_start', { mode: 'string' }).notNull(),
+  claimedAt: timestamp('claimed_at').defaultNow().notNull(),
+}, table => [uniqueIndex('quest_claims_pk').on(table.userId, table.questId, table.periodStart)]);
+
+export const streakMilestoneGrants = pgTable('streak_milestone_grants', {
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  days: integer('days').notNull(),
+  grantedAt: timestamp('granted_at').defaultNow().notNull(),
+}, table => [uniqueIndex('streak_milestone_grants_pk').on(table.userId, table.days)]);
+
+export type MemberDailyActivity = typeof memberDailyActivity.$inferSelect;
+export type ReseedAnswer = typeof reseedAnswers.$inferSelect;
+export type Quest = typeof quests.$inferSelect;
+export type QuestClaim = typeof questClaims.$inferSelect;
+export type StreakMilestoneGrant = typeof streakMilestoneGrants.$inferSelect;
+
 // Separate from the release so catalogue queries never return this index.
 export const seedFingerprints = pgTable('seed_fingerprints', {
   infoHash: text('info_hash').primaryKey().references(() => torrents.infoHash, { onDelete: 'cascade' }),
   fingerprint: text('fingerprint').notNull(),
 }, table => [index('seed_fingerprints_lookup_idx').on(table.fingerprint)]);
+
+// Private to its owner. Exactly one of torrentId and uploaderId is set.
+export const watchlist = pgTable('watchlist', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  torrentId: text('torrent_id').references(() => torrents.id, { onDelete: 'cascade' }),
+  uploaderId: text('uploader_id').references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  lastViewedAt: timestamp('last_viewed_at'),
+}, table => [
+  uniqueIndex('watchlist_torrent_idx').on(table.userId, table.torrentId),
+  uniqueIndex('watchlist_uploader_idx').on(table.userId, table.uploaderId),
+  index('watchlist_torrent_ref_idx').on(table.torrentId),
+  index('watchlist_uploader_ref_idx').on(table.uploaderId),
+]);

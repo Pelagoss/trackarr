@@ -441,6 +441,8 @@
     "night": "Forenbeiträge von 0 bis 5 Uhr UTC",
     "bioLength": "Zeichen in der Biografie",
     "purchases": "Käufe mit Punkten",
+    "streak": "Längste Seed-Serie",
+    "quest": "Durch Quests und Seed-Serien vergeben",
     "categories": "Kategorien genehmigter Uploads",
     "avatar": "Avatar hinzugefügt",
 
@@ -1247,6 +1249,8 @@
       "taglineDefault": "Standardtext",
       "resetTagline": "Standard verwenden",
       "resetLinks": "Standard-Links wiederherstellen",
+      "iconSize": "Symbolgröße",
+      "iconSizeDescription": "Größe der Footer-Symbole in Pixeln.",
       "save": "Footer speichern",
       "saved": "Gespeichert",
       "invalid": "Jeder Link braucht eine Bezeichnung und eine http(s)- oder mailto-URL."
@@ -1347,6 +1351,9 @@
     }
   },
   "dashboard": {
+    "online": "Mitglieder online",
+    "onlineWindow": "In den letzten zwei Minuten aktiv",
+    "onlineEmpty": "Keine sichtbaren Mitglieder online.",
     "greeting": {
       "morning": "Guten Morgen, {name}",
       "afternoon": "Guten Tag, {name}",

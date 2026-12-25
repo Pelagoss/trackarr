@@ -9,11 +9,11 @@
 
     <ShellFeedback />
     <TrophyToast v-if="user && branding?.trophiesEnabled !== false" :key="user.id" />
-    <ShellFrame :home="home" :branding="branding ?? null" @search="paletteOpen = true">
-      <template #tools>
+    <ShellFrame :home="home" :points="summary?.points" :branding="branding ?? null" @search="paletteOpen = true">
+      <template #freeleech>
         <ClientOnly>
           <span
-            v-if="freeleech && !admin"
+            v-if="freeleech"
             class="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-free/15 text-free text-xs font-medium"
             :title="freeleechLabel"
           >
@@ -21,17 +21,19 @@
             <span class="hidden sm:inline">{{ freeleechLabel }}</span>
           </span>
         </ClientOnly>
-
+      </template>
+      <template #transfer>
         <ShellTransferMeter
-          v-if="user && !admin"
+          v-if="user"
           class="hidden sm:flex"
           :uploaded="transfer?.uploaded ?? user.uploaded"
           :downloaded="transfer?.downloaded ?? user.downloaded"
           :freeleech="Boolean(freeleech)"
           @refresh="refreshStats"
         />
-
-        <ShellUserMenu @logout="handleLogout" />
+      </template>
+      <template #account>
+        <ShellUserMenu :summary="summary" @logout="handleLogout" />
       </template>
 
       <div v-if="branding?.demoMode && user" class="flex items-center justify-center gap-2 px-4 py-2 text-sm text-accent bg-accent/10">
@@ -61,7 +63,7 @@
           />
           <span v-if="footerTagline" class="text-text-muted/80">{{ footerTagline }}</span>
         </div>
-        <div class="flex items-center gap-4">
+        <div class="flex flex-wrap items-center gap-4" :style="{ fontSize: `${footerIconSize}px` }">
           <!-- Yellow canary: here while the warrant canary stands, gone otherwise -->
           <NuxtLink
             v-if="canaryAlive"
@@ -70,7 +72,7 @@
             :aria-label="canaryTitle"
             class="text-yellow-400 hover:text-yellow-300 transition-colors"
           >
-            <Icon name="ph:bird-fill" class="block text-lg" />
+            <Icon name="ph:bird-fill" class="block" />
           </NuxtLink>
           <a
             v-for="link in footerLinks"
@@ -82,7 +84,7 @@
             :aria-label="link.label"
             class="text-text-muted hover:text-text-primary transition-colors"
           >
-            <Icon :name="link.icon" class="block text-lg" />
+            <Icon :name="link.icon" class="block" />
           </a>
         </div>
       </footer>
@@ -110,6 +112,9 @@ const appearance = useAppearance();
 const home = computed(() => ({ ...appearance.value.home, design: 'cinema' as const }));
 provide(homeSettingsKey, home);
 const paletteOpen = ref(false);
+
+const showBalance = computed(() => appearance.value.layout.bar.some(entry => entry.id === 'points' && !entry.hidden));
+const summary = await useAccountSummary(showBalance.value);
 
 // ---------------------------------------------------------------------------
 // The member notices refresh includes freeleech. Check expiry locally too.
@@ -157,6 +162,7 @@ const { data: branding } = await useSharedFetch<{
   footerText: string | null;
   pageTitleSuffix: string | null;
   footerLinks?: FooterLink[];
+  footerIconSize?: number;
   footerTagline?: string | null;
   trophiesEnabled?: boolean;
   demoMode?: boolean;
@@ -184,6 +190,9 @@ const canaryTitle = computed(() =>
 // Footer links and tagline are editable by admins (Admin > Branding)
 const footerLinks = computed(
   () => branding.value?.footerLinks ?? DEFAULT_FOOTER_LINKS
+);
+const footerIconSize = computed(
+  () => parseFooterIconSize(branding.value?.footerIconSize) ?? DEFAULT_FOOTER_ICON_SIZE
 );
 const footerTagline = computed(() => {
   const tagline = branding.value?.footerTagline;
@@ -215,6 +224,7 @@ const transfer = ref<{ uploaded: number; downloaded: number } | null>(
   authStatus.value?.transfer ?? null
 );
 async function refreshStats() {
+  if (showBalance.value) void refreshBarBalance();
   const status = await $fetch<{ user: { uploaded: number; downloaded: number } | null }>(
     '/api/auth/status'
   ).catch(() => null);
@@ -233,7 +243,7 @@ onUnmounted(() => clearInterval(transferPoll));
 
 async function handleLogout() {
   await clear();
-  clearNuxtData(['member-notices', 'catalog-presets']);
+  clearNuxtData(['member-notices', 'catalog-presets', 'bar-balance']);
   router.push('/auth/login');
 }
 </script>
