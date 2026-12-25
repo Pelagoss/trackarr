@@ -3,8 +3,8 @@ import bencode from 'bencode';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, schema } from '../../db';
-import type { Tx } from '../../utils/bonus';
-import { requireRolePermission } from '../../utils/memberRoles';
+import { awardUploadBonus, type Tx } from '../../utils/bonus';
+import { lockRoleRules, refreshMemberRoles, requireRolePermission } from '../../utils/memberRoles';
 import { PANIC_LOCK_ID } from '../../utils/panic';
 import { rateLimit } from '../../utils/rateLimit';
 import { batchPoster, matchRelease, tmdbDetails, tmdbEnabled } from '../../utils/tmdb';
@@ -19,6 +19,7 @@ import { categoryFor, createSeedDraft, describeSeed, videoCategory } from '../..
 const querySchema = z.object({
   lang: z.enum(DESCRIPTION_LANGUAGES).default('en'),
   dryRun: z.enum(['0', '1']).default('0'),
+  draft: z.enum(['0', '1']).default('0'),
 });
 
 /** The info hashes a release can have here, its content and its name */
@@ -64,20 +65,20 @@ async function findDuplicate(conn: typeof db | Tx, release: Release) {
 }
 
 /**
- * POST /api/torrents/import?lang=fr&dryRun=1
+ * POST /api/torrents/import?lang=fr&dryRun=1&draft=1
  * Unattended import of a .torrent from another tracker (torrent client hook).
- * The listing is written from the release name and TMDB, and always waits for
- * review, whoever uploads. Session or `Authorization: Bearer <API key>`.
+ * The listing is written from the release name and TMDB. It waits for review,
+ * unless the member may skip moderation and nothing in it is in doubt. Session or `Authorization: Bearer <API key>`.
  */
 export default defineEventHandler(async (event) => {
   const user = await requireUploader(event);
-  await requireRolePermission(user, 'canUpload');
+  const role = await requireRolePermission(user, 'canUpload');
   // A client can finish several torrents at once: larger than the budget of
   // manual uploads, and no blacklisting of a script that retries
   await rateLimit(event, { windowSec: 60, maxRequests: 30, prefix: 'auto-import' });
 
   const query = querySchema.safeParse(getQuery(event));
-  if (!query.success) throw createError({ statusCode: 400, message: 'Invalid lang or dryRun' });
+  if (!query.success) throw createError({ statusCode: 400, message: 'Invalid lang, dryRun or draft' });
   const { lang } = query.data;
 
   const locked = () => createError({ statusCode: 503, message: 'Uploads are disabled while the site is locked' });
@@ -151,6 +152,11 @@ export default defineEventHandler(async (event) => {
     draft.description = describeSeed(draft);
   }
 
+  // No category, or no certain TMDB match
+  const needsReview = !draft.categoryId || (tmdb !== 'matched' && tmdb !== 'not-video');
+  // Same permission as a manual upload
+  const canPublish = user.isAdmin || user.isModerator || !!role?.skip;
+  const isApproved = canPublish && !needsReview && query.data.draft === '0';
   const data = {
     infoHash: item.hash,
     name: draft.name,
@@ -162,9 +168,8 @@ export default defineEventHandler(async (event) => {
     tvdbId: details?.tvdbId ?? null,
     title: details?.title ?? draft.release.title,
     description: draft.description,
-    isApproved: false,
-    // No category, or no certain TMDB match
-    needsReview: !draft.categoryId || (tmdb !== 'matched' && tmdb !== 'not-video'),
+    isApproved,
+    needsReview,
   };
   if (query.data.dryRun === '1') return { success: true, status: 'new' as const, data };
 
@@ -183,6 +188,7 @@ export default defineEventHandler(async (event) => {
     await tx.execute(sql`select pg_advisory_xact_lock_shared(${PANIC_LOCK_ID})`);
     const [state] = await tx.select().from(schema.panicState).limit(1);
     if (state?.isEncrypted) throw locked();
+    if (isApproved) await lockRoleRules(tx);
     // Two clients can finish the same release together: one at a time per name
     await tx.execute(sql`select pg_advisory_xact_lock(7202615, hashtext(${draft.name}))`);
     const found = await findDuplicate(tx, release);
@@ -202,15 +208,20 @@ export default defineEventHandler(async (event) => {
       tvdbId: data.tvdbId,
       uploaderId: user.id,
       categoryId: draft.categoryId || null,
-      isApproved: false,
+      isApproved,
     }).onConflictDoNothing().returning({ id: t.id });
     // A manual upload does not take the lock above
     if (!created) throw createError({ statusCode: 409, message: 'Concurrent upload, try again' });
     await tx.insert(f).values({ infoHash: normalized.infoHash, fingerprint: item.fingerprint });
     await tx.insert(schema.torrentStats).values({ infoHash: normalized.infoHash });
+    if (isApproved) await refreshMemberRoles(tx, [user.id]);
     return null;
   });
   if (raced) return duplicate(raced);
+  if (isApproved) {
+    await awardUploadBonus(db, { id, infoHash: normalized.infoHash, uploaderId: user.id, name: draft.name }).catch((error) =>
+      console.error('[Bonus] Upload bonus failed:', error));
+  }
 
   setResponseStatus(event, 201);
   return { success: true, status: 'created' as const, data: { id, ...data, posterFailed: !!details?.posterPath && !poster } };

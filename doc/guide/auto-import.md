@@ -2,7 +2,7 @@
 
 `POST /api/torrents/import` takes a `.torrent` from another tracker, checks that you do not have the release yet, and creates its listing. Call it from your torrent client when a download completes.
 
-- The listing always **waits for review**, even when you are an administrator. Only you and staff see it until a moderator approves it on **Moderation → Pending**.
+- The listing **waits for review**: only you and staff see it until a moderator approves it on **Moderation → Pending**. See [Publish without review](#publish-without-review) for the exceptions.
 - The title is looked up on TMDB: poster, synopsis, genres, director, cast, rating and trailer. The page links to TMDB, IMDb and TheTVDB. This needs [`TMDB_API_KEY`](./posters) on the server. Without it, the listing only holds what the release name tells.
 - Resolution, codecs, languages, release group and file list come from the `.torrent`.
 - A pack of several seasons gets them in its name, read from its files: `Show.iNTEGRALE.MULTi` becomes `Show.iNTEGRALE.S01-S11.MULTi`. The name is kept when it already has a season, or when a season is missing in between.
@@ -24,12 +24,22 @@ The key is the API key of the **Integrations** page. Limits: 30 imports per minu
 | --- | --- |
 | `lang` | Language of the description and TMDB search: `en` (default), `fr`, `es`, `de`, `it`, `zh`, `ja`, `ru`, `ar` |
 | `dryRun=1` | Check for a duplicate and preview the listing. Nothing is written |
+| `draft=1` | Always wait for review, even when you may publish directly |
+
+## Publish without review
+
+An import is published at once when both are true:
+
+- you are an administrator or moderator, or your role has **Can bypass moderation** (**Administration → Roles**), as for manual uploads;
+- nothing is in doubt: `needsReview` is `false`.
+
+`isApproved` in the response tells the outcome. Without `TMDB_API_KEY`, films and series always wait for review.
 
 ## Response
 
 | Code | `status` | Meaning |
 | --- | --- | --- |
-| 201 | `created` | Draft created |
+| 201 | `created` | Listing created, published or pending |
 | 200 | `duplicate` | Already on the tracker. Nothing was written |
 | 200 | `new` | Dry run: the release would be created |
 | 401, 403 | | Invalid API key, or no upload permission |

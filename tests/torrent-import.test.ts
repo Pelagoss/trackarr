@@ -22,7 +22,10 @@ describe('unattended torrent import', () => {
   // the hash, content and name lookups; again (minus categories) in the transaction
   let rows: unknown[][];
   let inserted: Record<string, any>[];
-  const user = { id: 'me', isAdmin: true, isModerator: false, passkey: 'p' };
+  let user: { id: string; isAdmin: boolean; isModerator: boolean };
+  let role: { allowed: boolean; skip: boolean } | undefined;
+  const awardUploadBonus = vi.fn();
+  const refreshMemberRoles = vi.fn();
   const matchRelease = vi.fn();
   const tmdbDetails = vi.fn();
   let enabled = true;
@@ -31,6 +34,10 @@ describe('unattended torrent import', () => {
     rows = [];
     inserted = [];
     enabled = true;
+    user = { id: 'me', isAdmin: false, isModerator: false };
+    role = undefined;
+    awardUploadBonus.mockReset().mockResolvedValue(undefined);
+    refreshMemberRoles.mockReset();
     matchRelease.mockReset().mockResolvedValue({ title: { id: 603, kind: 'movie' }, certain: true });
     tmdbDetails.mockReset().mockResolvedValue(matrix);
     const select = () => {
@@ -51,7 +58,10 @@ describe('unattended torrent import', () => {
       db: { ...conn, transaction: (run: any) => run(conn) }, schema: await import('../server/db/schema'),
     }));
     vi.doMock('../server/utils/rateLimit', () => ({ rateLimit: vi.fn() }));
-    vi.doMock('../server/utils/memberRoles', () => ({ requireRolePermission: vi.fn() }));
+    vi.doMock('../server/utils/memberRoles', () => ({
+      requireRolePermission: async () => role, lockRoleRules: vi.fn(), refreshMemberRoles,
+    }));
+    vi.doMock('../server/utils/bonus', () => ({ awardUploadBonus }));
     vi.doMock('../server/utils/uploaderAuth', () => ({ requireUploader: async () => user }));
     vi.doMock('../server/utils/tmdb', () => ({
       tmdbEnabled: () => enabled, matchRelease, tmdbDetails, batchPoster: async () => Buffer.from('webp'),
@@ -73,7 +83,7 @@ describe('unattended torrent import', () => {
     return handler(event as never) as Promise<any>;
   }
 
-  it('writes a listing that waits for review, even for an administrator', async () => {
+  it('writes a listing that waits for review', async () => {
     rows = [[], [movies]];
     const result = await send({ query: { lang: 'fr' } });
     expect(result).toMatchObject({
@@ -106,6 +116,30 @@ describe('unattended torrent import', () => {
     }
     expect(hashes.size).toBe(1);
     expect(hashes).not.toContain(original);
+  });
+
+  it.each([
+    ['an administrator', () => { user.isAdmin = true; }, {}, true],
+    ['a moderator', () => { user.isModerator = true; }, {}, true],
+    ['a trusted role', () => { role = { allowed: true, skip: true }; }, {}, true],
+    ['another role', () => { role = { allowed: true, skip: false }; }, {}, false],
+    ['a requested draft', () => { user.isAdmin = true; }, { draft: '1' }, false],
+    ['an uncertain title', () => {
+      user.isAdmin = true;
+      matchRelease.mockResolvedValue({ title: { id: 603, kind: 'movie' }, certain: false });
+    }, {}, false],
+  ])('publishes only without doubt and with the permission: %s', async (_, setup, query, isApproved) => {
+    rows = [[], [movies]];
+    setup();
+    expect((await send({ query })).data.isApproved).toBe(isApproved);
+    expect(inserted.find((value) => value.torrentData)!.isApproved).toBe(isApproved);
+    expect(awardUploadBonus).toHaveBeenCalledTimes(isApproved ? 1 : 0);
+    expect(refreshMemberRoles).toHaveBeenCalledTimes(isApproved ? 1 : 0);
+  });
+
+  it('keeps an import without category pending', async () => {
+    user.isAdmin = true;
+    expect(await send()).toMatchObject({ data: { categoryId: null, needsReview: true, isApproved: false } });
   });
 
   it.each([['hash', 0], ['content', 1], ['name', 2]])('refuses a duplicate by %s without writing', async (match, before) => {
