@@ -1,13 +1,15 @@
 import { isDemoMode } from './demo';
-import { resolveSiteLogo } from '../../shared/utils/brand';
-import { eq, sql } from 'drizzle-orm';
+import { DEFAULT_AUTH_SUBTITLE, resolveSiteLogo } from '../../shared/utils/brand';
+import { and, eq, sql } from 'drizzle-orm';
 import { type DescriptionPolicy, parseDescriptionPolicy } from '../../shared/utils/descriptionPolicy';
 import { parseAppearance, type Appearance } from '../../shared/utils/appearance';
+import { clampArtworkBatchLimit, DEFAULT_ARTWORK_CREDITS_VISIBLE } from '../../shared/utils/artworkEnrichment';
 import { CANARY_SETTING, parseCanary, type WarrantCanary } from '../../shared/utils/canary';
 import { db } from '../db';
 import { settings } from '../db/schema';
 import { invalidateTracker } from '../tracker/client';
 import pkg from '../../package.json';
+import { parseNoRolePermissions, type NoRolePermissions } from '../../shared/utils/noRolePermissions';
 import {
   isFreeleechActive,
   type FreeleechState,
@@ -81,6 +83,9 @@ export const SETTINGS_KEYS = {
   BONUS_MAX_SEEDING_TORRENTS: 'bonus_max_seeding_torrents',
   BONUS_POINTS_PER_UPLOAD: 'bonus_points_per_upload',
   BOUNTY_MIN_POINTS: 'bounty_min_points',
+  // JSON object of per-kind profile cosmetic visibility flags. Missing means
+  // every cosmetic remains visible, which preserves existing installations.
+  PROFILE_COSMETICS: 'profile_cosmetics',
   // Seed streaks & quests (issue #265)
   STREAKS_MODE: 'streaks_mode',
   QUESTS_AUTO_CLAIM: 'quests_auto_claim',
@@ -102,6 +107,8 @@ export const SETTINGS_KEYS = {
   DESCRIPTION_POLICY: 'description_policy',
   // Staff tools closed to moderators and admins without two-factor (off by default)
   STAFF_TWO_FACTOR_REQUIRED: 'staff_two_factor_required',
+  // Baseline permissions for members without a custom role. Absent preserves the historic permissive defaults.
+  NO_ROLE_PERMISSIONS: 'no_role_permissions',
   // Theme, fonts, login design, images, text overrides (shared/utils/appearance.ts)
   APPEARANCE: 'appearance',
   // Paid sign-up: JSON (shared/utils/paidRegistration.ts)
@@ -110,6 +117,21 @@ export const SETTINGS_KEYS = {
   WARRANT_CANARY: CANARY_SETTING,
   // Panic watchdog: JSON (shared/utils/panicWatchdog.ts). Absent: off
   PANIC_WATCHDOG: 'panic_watchdog',
+  // Telegram bot (shared/utils/telegram.ts): choices, and the last torrent posted
+  TELEGRAM: 'telegram',
+  TELEGRAM_STATE: 'telegram_state',
+  // Optional background artwork enrichment. Both remain disabled until an
+  // administrator explicitly enables them.
+  ARTWORK_ENRICHMENT_POSTERS: 'artwork_enrichment_posters',
+  ARTWORK_ENRICHMENT_BANNERS: 'artwork_enrichment_banners',
+  ARTWORK_ENRICHMENT_RATE_LIMIT: 'artwork_enrichment_rate_limit',
+  ARTWORK_CREDITS_VISIBLE: 'artwork_credits_visible',
+  TMDB_ADMIN_CREDENTIAL: 'tmdb_admin_credential',
+  // A durable administrative stop. The worker reads this fresh between
+  // releases so a pause never waits for the one-minute settings cache.
+  ARTWORK_ENRICHMENT_PAUSED: 'artwork_enrichment_paused',
+  // Scheduler cursor, kept separately from the public configuration.
+  ARTWORK_ENRICHMENT_CURSOR: 'artwork_enrichment_cursor',
 } as const;
 
 const settingsCache = new Map<
@@ -117,6 +139,9 @@ const settingsCache = new Map<
   { value: string | null; timestamp: number }
 >();
 const CACHE_TTL = 60000; // 1 minute cache for settings
+// The appearance names an uploaded file that is deleted when it is replaced:
+// other app processes must not serve its old address for a minute
+const APPEARANCE_TTL = 5000;
 
 /** The pool, or the transaction the caller is in */
 export type SettingsTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -181,7 +206,7 @@ export async function getSetting(
   executor: SettingsExecutor = db
 ): Promise<string | null> {
   const cached = settingsCache.get(key);
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+  if (cached && Date.now() - cached.timestamp < (key === SETTINGS_KEYS.APPEARANCE ? APPEARANCE_TTL : CACHE_TTL)) {
     return cached.value;
   }
   if (executor !== db) return readSetting(key, executor);
@@ -217,6 +242,20 @@ export async function setSetting(
   // Invalidate cache
   forgetSetting(key);
   invalidateTracker('settings');
+}
+
+/**
+ * Write a setting only if it still holds `previous`. False when someone else
+ * changed it meanwhile: nothing is written.
+ */
+export async function replaceSetting(key: string, previous: string, value: string): Promise<boolean> {
+  const written = await db
+    .update(settings)
+    .set({ value, updatedAt: new Date() })
+    .where(and(eq(settings.key, key), eq(settings.value, previous)))
+    .returning({ key: settings.key });
+  forgetSetting(key);
+  return written.length > 0;
 }
 
 /**
@@ -318,6 +357,14 @@ export async function isStaffTwoFactorRequired(): Promise<boolean> {
 
 export async function setStaffTwoFactorRequired(required: boolean): Promise<void> {
   await setSetting(SETTINGS_KEYS.STAFF_TWO_FACTOR_REQUIRED, required ? 'true' : 'false');
+}
+
+export async function getNoRolePermissions(): Promise<NoRolePermissions> {
+  return parseNoRolePermissions(await getSettingFresh(SETTINGS_KEYS.NO_ROLE_PERMISSIONS));
+}
+
+export async function setNoRolePermissions(permissions: NoRolePermissions): Promise<void> {
+  await setSetting(SETTINGS_KEYS.NO_ROLE_PERMISSIONS, JSON.stringify(permissions));
 }
 
 /**
@@ -437,7 +484,7 @@ export async function getAuthTitle(): Promise<string> {
  */
 export async function getAuthSubtitle(): Promise<string> {
   const value = await getSetting(SETTINGS_KEYS.AUTH_SUBTITLE);
-  return isEmptyHtml(value) ? 'Private BitTorrent Tracker' : value!;
+  return isEmptyHtml(value) ? DEFAULT_AUTH_SUBTITLE : value!;
 }
 
 /**
@@ -717,6 +764,36 @@ export async function updateAppearance(
   });
   forgetSetting(SETTINGS_KEYS.APPEARANCE);
   return result;
+}
+
+// ============================================================================
+// Optional artwork enrichment
+// ============================================================================
+
+export interface ArtworkEnrichmentSettings {
+  posters: boolean;
+  banners: boolean;
+  rateLimit: number;
+  creditsVisible: boolean;
+}
+
+/**
+ * Off by default: artwork from external metadata is an explicit opt-in.
+ * The worker also refuses to run without a server-side TMDB_API_KEY.
+ */
+export async function getArtworkEnrichmentSettings(): Promise<ArtworkEnrichmentSettings> {
+  const [posters, banners, rateLimit, creditsVisible] = await Promise.all([
+    getSetting(SETTINGS_KEYS.ARTWORK_ENRICHMENT_POSTERS),
+    getSetting(SETTINGS_KEYS.ARTWORK_ENRICHMENT_BANNERS),
+    getSetting(SETTINGS_KEYS.ARTWORK_ENRICHMENT_RATE_LIMIT),
+    getSetting(SETTINGS_KEYS.ARTWORK_CREDITS_VISIBLE),
+  ]);
+  return {
+    posters: posters === 'true',
+    banners: banners === 'true',
+    rateLimit: clampArtworkBatchLimit(Number(rateLimit)),
+    creditsVisible: creditsVisible === null ? DEFAULT_ARTWORK_CREDITS_VISIBLE : creditsVisible === 'true',
+  };
 }
 
 /**

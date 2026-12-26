@@ -12,6 +12,7 @@ import {
   customType,
   doublePrecision,
   jsonb,
+  uuid,
 } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 import type { PartialProfilePrivacy } from '../../shared/utils/profilePrivacy';
@@ -384,6 +385,43 @@ export const torrents = pgTable(
       sql`${table.name} gist_trgm_ops`
     ),
   ]
+);
+
+/**
+ * A member or staff member explicitly left this artwork slot empty. The
+ * background enrichment worker must not fill it again until somebody resumes
+ * enrichment for the same torrent and slot.
+ */
+export const torrentArtworkHolds = pgTable(
+  'torrent_artwork_holds',
+  {
+    torrentId: text('torrent_id').notNull().references(() => torrents.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull().$type<'poster' | 'banner'>(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    revision: uuid('revision').defaultRandom().notNull(),
+  },
+  table => [
+    uniqueIndex('torrent_artwork_holds_pk').on(table.torrentId, table.kind),
+  ],
+);
+
+/**
+ * Durable hourly artwork budget. Redis coordinates the short worker lease,
+ * while this ledger keeps the administrator's quota intact when cache entries
+ * are evicted or a process restarts.
+ */
+export const artworkEnrichmentBudgetReservations = pgTable(
+  'artwork_enrichment_budget_reservations',
+  {
+    windowStart: bigint('window_start', { mode: 'number' }).notNull(),
+    torrentId: text('torrent_id').notNull(),
+    position: bigint('position', { mode: 'number' }).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  table => [
+    uniqueIndex('artwork_enrichment_budget_reservations_pk').on(table.windowStart, table.torrentId),
+    uniqueIndex('artwork_enrichment_budget_reservations_position').on(table.windowStart, table.position),
+  ],
 );
 
 // ============================================================================
@@ -1223,6 +1261,28 @@ export type NewSiteStats = typeof siteStats.$inferInsert;
 export type PanicState = typeof panicState.$inferSelect;
 export type NewPanicState = typeof panicState.$inferInsert;
 
+/**
+ * Mentions in shouts and comments (server/utils/mentions.ts). Ids only: the
+ * text is read, with its access checks, when the list is opened.
+ */
+export const memberMentions = pgTable(
+  'member_mentions',
+  {
+    id: text('id').primaryKey(),
+    // Null: @all. One row, not one per member
+    userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    authorId: text('author_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    shoutId: text('shout_id').references(() => shoutMessages.id, { onDelete: 'cascade' }),
+    commentId: text('comment_id').references(() => torrentComments.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('member_mentions_user_idx').on(table.userId, table.createdAt),
+    uniqueIndex('member_mentions_shout_idx').on(table.shoutId, table.userId),
+    uniqueIndex('member_mentions_comment_idx').on(table.commentId, table.userId),
+  ]
+);
+
 export const memberPreferences = pgTable('member_preferences', {
   userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
   privateProfile: boolean('private_profile').notNull().default(false),
@@ -1232,6 +1292,7 @@ export const memberPreferences = pgTable('member_preferences', {
   frameId: text('frame_id'),
   profileScene: text('profile_scene').$type<import('../../shared/utils/profileScenes').SceneChoice>().notNull().default('auto'),
   dismissedAt: timestamp('dismissed_at'),
+  mentionsReadAt: timestamp('mentions_read_at'),
   dismissedSite: text('dismissed_site'),
   filters: jsonb('filters').notNull().default([]),
 });

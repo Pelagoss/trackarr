@@ -33,6 +33,7 @@
         />
       </template>
       <template #account>
+        <ShellMentions v-if="user" :key="user.id" />
         <ShellUserMenu :summary="summary" @logout="handleLogout" />
       </template>
 
@@ -40,7 +41,7 @@
         <Icon name="ph:info-bold" class="shrink-0" aria-hidden="true" />
         <span>{{ shoutboxPage ? t('common.demoChat') : t('common.demoDownloads') }}</span>
       </div>
-      <ShellNotices v-if="user && !admin" :key="user.id" @freeleech="freeleechState = $event" />
+      <ShellNotices v-if="user" :key="user.id" :quiet="admin" @freeleech="freeleechState = $event" />
       <ClientOnly>
         <ShellSecurityUpdateBanner />
       </ClientOnly>
@@ -64,6 +65,7 @@
           <span v-if="footerTagline" class="text-text-muted/80">{{ footerTagline }}</span>
         </div>
         <div class="flex flex-wrap items-center gap-4" :style="{ fontSize: `${footerIconSize}px` }">
+          <NuxtLink v-if="branding?.artworkCreditsVisible" to="/credits" class="text-xs underline underline-offset-2 hover:text-text-primary">{{ t('creditsPage.title') }}</NuxtLink>
           <!-- Yellow canary: here while the warrant canary stands, gone otherwise -->
           <NuxtLink
             v-if="canaryAlive"
@@ -164,6 +166,7 @@ const { data: branding } = await useSharedFetch<{
   footerLinks?: FooterLink[];
   footerIconSize?: number;
   footerTagline?: string | null;
+  artworkCreditsVisible?: boolean;
   trophiesEnabled?: boolean;
   demoMode?: boolean;
   shoutboxEnabled?: boolean;

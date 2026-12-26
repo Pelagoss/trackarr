@@ -3,7 +3,7 @@
 `POST /api/torrents/import` takes a `.torrent` from another tracker, checks that you do not have the release yet, and creates its listing. Call it from your torrent client when a download completes.
 
 - The listing **waits for review**: only you and staff see it until a moderator approves it on **Moderation → Pending**. See [Publish without review](#publish-without-review) for the exceptions.
-- The title is looked up on TMDB: poster, synopsis, genres, director, cast, rating and trailer. The page links to TMDB, IMDb and TheTVDB. This needs [`TMDB_API_KEY`](./posters) on the server. Without it, the listing only holds what the release name tells.
+- The title is looked up on TMDB: poster, synopsis, genres, director, cast, rating and trailer. The page links to TMDB, IMDb and TheTVDB. This needs a [TMDB key](./posters), set in **Administration → Integrations → Metadata** or as `TMDB_API_KEY` on the server. Without it, the listing only holds what the release name tells.
 - Resolution, codecs, languages, release group and file list come from the `.torrent`.
 - A pack of several seasons gets them in its name, read from its files: `Show.iNTEGRALE.MULTi` becomes `Show.iNTEGRALE.S01-S11.MULTi`. The name is kept when it already has a season, or when a season is missing in between.
 - The announce URL, passkey and comments of the other tracker are never stored.
@@ -33,7 +33,7 @@ An import is published at once when both are true:
 - you are an administrator or moderator, or your role has **Can bypass moderation** (**Administration → Roles**), as for manual uploads;
 - nothing is in doubt: `needsReview` is `false`.
 
-`isApproved` in the response tells the outcome. Without `TMDB_API_KEY`, films and series always wait for review.
+`isApproved` in the response tells the outcome. Without a TMDB key, films and series always wait for review.
 
 ## Response
 
@@ -70,7 +70,7 @@ An import is published at once when both are true:
 | `matched` | Same title, and same year when the release name has one |
 | `uncertain` | Linked to the most likely title: check it |
 | `not-found` | No plausible title. Fill the listing by hand |
-| `disabled` | `TMDB_API_KEY` is not set on the server |
+| `disabled` | No TMDB key is set |
 | `failed` | TMDB did not answer, or refused the key: see the server log |
 | `not-video` | Music, books, games, software: no lookup |
 

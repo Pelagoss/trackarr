@@ -65,6 +65,7 @@ export default defineConfig({
         'cross-seed': 'Cross-seed & recovery',
         'auto-import': 'Automatic import',
         posters: 'Posters',
+        telegram: 'Telegram channel',
       }),
       section('Privacy & security', {
         security: 'Security overview',

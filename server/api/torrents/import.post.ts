@@ -127,7 +127,7 @@ export default defineEventHandler(async (event) => {
   // The listing is still useful without TMDB: a failure must not lose the import
   let tmdb: 'matched' | 'uncertain' | 'not-found' | 'failed' | 'disabled' | 'not-video' = 'not-video';
   let details: Awaited<ReturnType<typeof tmdbDetails>> = null;
-  if (draft.kind && !tmdbEnabled()) tmdb = 'disabled';
+  if (draft.kind && !await tmdbEnabled()) tmdb = 'disabled';
   else if (draft.kind) {
     try {
       const found = await matchRelease({ title: draft.query, year: draft.release.year, kind: draft.kind }, lang);

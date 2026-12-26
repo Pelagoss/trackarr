@@ -67,7 +67,7 @@ describe('unattended torrent import', () => {
     vi.doMock('../server/utils/bonus', () => ({ awardUploadBonus }));
     vi.doMock('../server/utils/uploaderAuth', () => ({ requireUploader: async () => user }));
     vi.doMock('../server/utils/tmdb', () => ({
-      tmdbEnabled: () => enabled, matchRelease, tmdbDetails, batchPoster: async () => Buffer.from('webp'),
+      tmdbEnabled: async () => enabled, matchRelease, tmdbDetails, batchPoster: async () => Buffer.from('webp'),
     }));
     vi.stubGlobal('defineEventHandler', (handler: unknown) => handler);
     vi.stubGlobal('createError', (fields: object) => Object.assign(new Error(), fields));
