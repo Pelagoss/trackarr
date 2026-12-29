@@ -1,3 +1,5 @@
+import { getClientIP } from './rateLimit';
+import { requireStaffNetwork } from './staffNetwork';
 import type { H3Event } from 'h3';
 import { eq } from 'drizzle-orm';
 import { db } from '../db';
@@ -6,6 +8,7 @@ import { requireAuthSession, type AuthUserState } from './adminAuth';
 import { parseTorznabCredential } from './apiKey';
 import { isStaffTwoFactorRequired } from './settings';
 import { staffNeedsTwoFactor } from '../../shared/utils/twoFactor';
+import { authorizeLegacyImport } from './restLegacyImport';
 
 export interface Uploader {
   id: string;
@@ -31,6 +34,7 @@ export async function requireUploader(event: H3Event): Promise<Uploader> {
     const [user] = await db
       .select({
         id: users.id,
+        reservedUntil: users.reservedUntil,
         isAdmin: users.isAdmin,
         isModerator: users.isModerator,
         isBanned: users.isBanned,
@@ -42,7 +46,8 @@ export async function requireUploader(event: H3Event): Promise<Uploader> {
       .from(users)
       .where(eq(users.apiKey, credential.value))
       .limit(1);
-    if (!user) throw createError({ statusCode: 401, message: 'Invalid API key' });
+    if (!user || (user.reservedUntil && user.reservedUntil > Date.now())) throw createError({ statusCode: 401, message: 'Invalid API key' });
+    requireStaffNetwork(user, getClientIP(event));
     if (user.isBanned) throw createError({ statusCode: 403, message: 'Your account has been banned' });
     if (user.paymentPending) {
       throw createError({ statusCode: 402, message: 'Payment required to activate your account' });
@@ -53,6 +58,7 @@ export async function requireUploader(event: H3Event): Promise<Uploader> {
     }
     // Same rule as with a session: no staff power without the required two-factor
     const staff = !staffNeedsTwoFactor(user, user.totpEnabled, await isStaffTwoFactorRequired());
+    await authorizeLegacyImport(event, user.id);
     return {
       id: user.id,
       isAdmin: user.isAdmin && staff,

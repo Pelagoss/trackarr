@@ -1,0 +1,385 @@
+{
+  "mcp": {
+    "docs": {
+      "mcp": "Documentazione MCP",
+      "api": "Documentazione dell’API REST",
+      "clients": "Registrare un’applicazione",
+      "cli": "Configurare e automatizzare la CLI",
+      "legacy": "Chiave precedente",
+      "login": "Se l’API REST è attiva, autorizzate la CLI una volta aprendo il link che mostra."
+    },
+    "api": {
+      "title": "API REST",
+      "description": "Accesso versionato per strumenti di terze parti.",
+      "endpoint": "Indirizzo dell’API",
+      "status": {
+        "label": "Abilita API REST",
+        "description": "Il tracker rifiuta nuove richieste REST quando l’accesso è disabilitato."
+      },
+      "audience": {
+        "label": "Chi può connettere applicazioni",
+        "staff": "Solo staff",
+        "members": "Membri e staff",
+        "staffHint": "Amministratori e moderatori. Utile per una prima prova.",
+        "membersHint": "Tutti i membri senza restrizioni, per il proprio account.",
+        "description": "Scegli chi può autorizzare i client API REST.",
+        "off": "Disabilitato"
+      },
+      "capabilities": {
+        "label": "Cosa possono chiedere le applicazioni",
+        "description": "Ogni membro sceglie poi cosa consentire a ciascuna applicazione.",
+        "required": "Lascia attivo almeno un permesso oppure disattiva l’API."
+      },
+      "rateLimit": {
+        "label": "Richieste per membro",
+        "description": "Tutte le applicazioni di un membro condividono questo limite. Torznab ha il proprio.",
+        "requests": "Richieste totali",
+        "sentence": "{count} richieste ogni {seconds} secondi",
+        "after": "Oltre, l’API rifiuta le richieste fino alla fine dei {seconds} secondi.",
+        "bounds": "Scegli da 1 a 1000 richieste e da 10 a 3600 secondi.",
+        "presets": "Scelte comuni",
+        "perMinute": "{count} al minuto",
+        "requestsDescription": "Totale delle letture e delle scritture dei client autorizzati di questo account.",
+        "writes": "Azioni di scrittura",
+        "writesDescription": "Limite aggiuntivo per le azioni che modificano il tracker."
+      },
+      "logging": "Tieni un registro delle richieste",
+      "loggingDescription": "Chi ha chiamato cosa e quando, per 7 giorni al massimo. Le ricerche non vengono registrate.",
+      "saved": "Impostazioni API REST salvate",
+      "saveFailed": "Impossibile salvare le impostazioni API REST",
+      "unavailable": "Le impostazioni API REST non sono disponibili",
+      "needsConfiguration": "Tre passaggi sul server, poi potrai attivarla qui.",
+      "conflict": "Le impostazioni sono cambiate. Ricaricale prima di salvare.",
+      "state": {
+        "on": "L’API REST è attiva",
+        "off": "L’API REST è disattivata",
+        "setup": "L’API REST non è ancora configurata"
+      },
+      "setup": {
+        "env": "Aggiungi queste righe al file .env del server, con le tue applicazioni nell’elenco.",
+        "key": "Assegna un valore casuale a MCP_OAUTH_COOKIE_KEY. Questo comando ne mostra uno.",
+        "restart": "Ricrea il container dell’app perché legga i nuovi valori, poi ricarica questa pagina."
+      },
+      "clients": "Applicazioni registrate",
+      "noClients": "Nessuna: nessuna applicazione può connettersi. Aggiungine una in MCP_OAUTH_CLIENTS.",
+      "help": "Documentazione",
+      "legacyImport": {
+        "label": "Consenti strumenti di importazione legacy",
+        "description": "Mantiene la chiave tk_ per l'importazione CLI, la corrispondenza cross-seed e i download torrent personalizzati, sia quando l'API REST è abilitata sia quando è disabilitata."
+      }
+    },
+    "member": {
+      "restUrl": "Indirizzo API REST",
+      "connections": "Applicazioni connesse",
+      "connectionsTitle": "Applicazioni connesse",
+      "empty": "Nessuna applicazione connessa",
+      "unavailable": "L’accesso alle applicazioni non è disponibile per il tuo account.",
+      "loadFailed": "Impossibile caricare le connessioni delle applicazioni",
+      "lastUsed": "Ultimo uso: {date}",
+      "revoke": "Disconnetti",
+      "revokeConfirm": "Disconnettere {name}? Perderà subito l’accesso al tuo account.",
+      "revoked": "Applicazione disconnessa",
+      "revokeFailed": "Impossibile disconnettere l’applicazione",
+      "emptyHint": "Quando un’applicazione chiede l’accesso al tuo account, la autorizzi su questo sito e compare qui.",
+      "neverUsed": "Mai usata",
+      "period": "Connessa il {from}, scade il {to}",
+      "description": "Trova l’indirizzo dell’API REST e gestisci le applicazioni autorizzate.",
+      "title": "Agenti IA",
+      "url": "Indirizzo del server MCP"
+    },
+    "consent": {
+      "restTitle": "Connetti un'applicazione",
+      "approve": "Consenti l’accesso",
+      "decline": "Rifiuta",
+      "invalid": "Questa richiesta è scaduta",
+      "failed": "Impossibile completare questa richiesta di connessione.",
+      "sessionChanged": "La sessione è cambiata. Controlla di nuovo le autorizzazioni prima di continuare.",
+      "unavailable": "Nessuno dei permessi richiesti è disponibile per questo account.",
+      "heading": "{name} vuole connettersi a {site}",
+      "account": "Con il tuo account {name}",
+      "choose": "Scegli cosa può fare",
+      "never": "Non ottiene mai la tua password.",
+      "duration": "L’accesso termina dopo 30 giorni, o prima se la disconnetti in Integrazioni.",
+      "returnTo": "Poi tornerai su {host}",
+      "returnToTerminal": "Dopo l’approvazione, torna al terminale per continuare.",
+      "invalidHint": "Torna all’applicazione e riavvia la connessione.",
+      "manage": "Vedi le mie applicazioni",
+      "subtitle": "Scegli cosa questa applicazione può leggere o modificare nel tuo account. Puoi revocare questa connessione, valida per un massimo di 30 giorni.",
+      "client": "{name} chiede di accedere al tuo account su {site}.",
+      "access": "Accesso richiesto",
+      "announcePasskey": "L’applicazione può ottenere la tua passkey BitTorrent personale. La passkey rimane valida dopo aver scollegato l’app. Per invalidarla, reimpostala in Integrazioni e aggiorna i torrent interessati nel tuo client.",
+      "title": "Connetti un agente IA"
+    },
+    "scopes": {
+      "catalog": {
+        "read": {
+          "label": "Sfogliare il catalogo",
+          "description": "Cercare release e leggerne i dettagli."
+        },
+        "download": {
+          "label": "Ottenere i link di download",
+          "description": "Link che funzionano solo in un browser connesso a questo sito."
+        },
+        "comment": {
+          "label": "Commentare le release"
+        }
+      },
+      "uploads": {
+        "read": {
+          "label": "Vedere i caricamenti dell’account",
+          "description": "Comprese le release ancora in attesa di approvazione."
+        },
+        "create": {
+          "label": "Pubblicare una release",
+          "description": "Caricare un torrent per moderazione o pubblicazione."
+        },
+        "edit": {
+          "label": "Modificare le mie release"
+        }
+      },
+      "import": {
+        "prepare": {
+          "label": "Leggi le impostazioni di importazione",
+          "description": "Leggere categorie, tag e URL di annuncio del tracker."
+        },
+        "match": {
+          "label": "Confrontare i torrent per il cross-seed",
+          "description": "Confrontare hash esatti e file compatibili."
+        },
+        "download": {
+          "label": "Scaricare file .torrent personalizzati",
+          "description": "Ottenere passkey e file torrent per un client."
+        },
+        "metadata": {
+          "label": "Cercare metadati per l’importazione",
+          "description": "Cercare nelle fonti di metadati configurate."
+        }
+      },
+      "watchlist": {
+        "read": {
+          "label": "Leggere il mio elenco"
+        },
+        "write": {
+          "label": "Modificare il mio elenco"
+        }
+      },
+      "forum": {
+        "read": {
+          "label": "Leggere il forum"
+        },
+        "topic": {
+          "create": {
+            "label": "Creare una discussione"
+          }
+        },
+        "reply": {
+          "create": {
+            "label": "Rispondere nel forum"
+          }
+        },
+        "edit": {
+          "label": "Modificare i miei post del forum"
+        }
+      },
+      "community": {
+        "report": {
+          "label": "Segnalare contenuti"
+        }
+      },
+      "messages": {
+        "read": {
+          "label": "Leggere i miei messaggi privati"
+        },
+        "send": {
+          "label": "Inviare messaggi privati"
+        }
+      },
+      "shoutbox": {
+        "read": {
+          "label": "Leggere la shoutbox"
+        },
+        "write": {
+          "label": "Scrivere nella shoutbox"
+        }
+      },
+      "account": {
+        "read": {
+          "label": "Leggere il mio profilo"
+        },
+        "edit": {
+          "label": "Modificare il mio profilo"
+        }
+      },
+      "moderation": {
+        "forum": {
+          "label": "Moderare il forum"
+        },
+        "releases": {
+          "label": "Moderare le release"
+        },
+        "reports": {
+          "label": "Gestire le segnalazioni"
+        }
+      },
+      "admin": {
+        "forum": {
+          "label": "Gestire le categorie del forum"
+        },
+        "tracker": {
+          "read": {
+            "label": "Leggere le impostazioni del tracker"
+          },
+          "write": {
+            "label": "Modificare i testi del tracker"
+          }
+        }
+      }
+    },
+    "activity": {
+      "stats": "Attività dell’API REST",
+      "accounts": "Account",
+      "journal": "Registro delle richieste",
+      "search": "Cerca account",
+      "find": "Cerca",
+      "unavailable": "L’attività delle integrazioni non è temporaneamente disponibile.",
+      "lastRequest": "Ultima richiesta",
+      "blocked": "Bloccato",
+      "unblock": "Sblocca",
+      "block": "Blocca",
+      "noAccounts": "Nessun account corrisponde a questo nome.",
+      "retention": "Fino a 1.000 richieste degli ultimi 7 giorni.",
+      "noLogs": "Il registro è vuoto. Attivalo nella panoramica per riempirlo.",
+      "date": "Quando",
+      "client": "Applicazione",
+      "operation": "Operazione",
+      "result": "Risultato",
+      "previous": "Precedente",
+      "next": "Successiva",
+      "confirmBlock": "Bloccare l’accesso alle integrazioni di {name}? Le connessioni esistenti saranno rifiutate.",
+      "confirmUnblock": "Ripristinare l’accesso alle integrazioni di {name}?",
+      "outcome": {
+        "ok": "Accettata",
+        "error": "Non riuscita",
+        "limited": "Limite superato"
+      },
+      "requests": "Richieste",
+      "activeAccounts": "Account attivi",
+      "average": "Risposta media",
+      "overLimit": "Limite superato",
+      "errors": "Errori",
+      "period": "Totali degli account attivi negli ultimi 30 giorni",
+      "quiet": "Ancora nessuna richiesta. I numeri appariranno dopo la prima chiamata.",
+      "never": "Mai",
+      "noneYet": "Nessun membro ha ancora connesso un’applicazione.",
+      "duration": "Durata",
+      "kind": {
+        "read": "Letture",
+        "write": "Scritture",
+        "other": "Altre richieste"
+      }
+    },
+    "tabs": {
+      "overview": "Panoramica",
+      "limits": "Limiti",
+      "log": "Registro"
+    },
+    "operations": {
+      "search_catalog": "Ricerca nel catalogo",
+      "get_release": "Dettagli di una release",
+      "get_release_download_link": "Link di download",
+      "list_my_uploads": "Propri caricamenti",
+      "get_import_config": "Impostazioni di importazione",
+      "match_import_releases": "Confronto torrent",
+      "download_import_torrent": "Scarica torrent di importazione",
+      "search_import_metadata": "Ricerca metadati",
+      "upload_release": "Pubblica release"
+    },
+    "device": {
+      "input": {
+        "title": "Connetti Trackarr upload",
+        "body": "Inserisci il codice mostrato da Trackarr upload.",
+        "error": "Il codice non è valido, è scaduto o è già stato usato. Controlla il terminale e riprova.",
+        "submit": "Continua",
+        "hint": "Questa operazione autorizza il terminale. Non riceve la tua password né la chiave tk_."
+      },
+      "confirm": {
+        "title": "Verifica la connessione",
+        "body": "{name} richiede l’accesso.",
+        "match": "Il codice deve corrispondere a quello mostrato nel terminale.",
+        "code": "Codice di verifica",
+        "submit": "Continua",
+        "abort": "Rifiuta"
+      },
+      "success": {
+        "title": "Connessione autorizzata",
+        "body": "{name} può continuare. Puoi chiudere questa pagina e tornare al terminale."
+      }
+    },
+    "groups": {
+      "releases": "Release ed elenco",
+      "import": "Strumenti di importazione",
+      "community": "Forum e segnalazioni",
+      "messages": "Messaggi e shoutbox",
+      "account": "Il mio account",
+      "moderation": "Moderazione",
+      "administration": "Amministrazione"
+    },
+    "admin": {
+      "title": "Accesso MCP",
+      "description": "Consenti agli agenti approvati di connettersi con i permessi di ogni membro.",
+      "audience": {
+        "label": "Chi può connettersi",
+        "description": "MCP resta disattivato finché non scegli un pubblico.",
+        "off": "Disattivato",
+        "staff": "Solo staff",
+        "members": "Membri e staff"
+      },
+      "capabilities": {
+        "label": "Funzioni disponibili",
+        "description": "I membri possono autorizzare solo le funzioni abilitate qui."
+      },
+      "rateLimit": {
+        "label": "Limite richieste MCP",
+        "description": "Il limite vale per ogni account ed è condiviso da tutti i suoi agenti. È indipendente da Torznab.",
+        "requests": "Richieste totali",
+        "per": "per",
+        "seconds": "secondi",
+        "requestsDescription": "Limite condiviso dalle connessioni di un account per letture e scritture.",
+        "writes": "Azioni di scrittura",
+        "writesDescription": "Limite aggiuntivo per le azioni che modificano il tracker."
+      },
+      "saved": "Impostazioni MCP salvate",
+      "saveFailed": "Impossibile salvare le impostazioni MCP",
+      "unavailable": "Le impostazioni MCP non sono disponibili",
+      "needsConfiguration": "Configura l’origine OAuth e il segreto del cookie prima di attivare l’API REST.",
+      "conflict": "Le impostazioni sono cambiate. Ricaricale prima di salvare.",
+      "logging": "Registra le richieste MCP",
+      "loggingDescription": "Conserva un registro limitato delle richieste autenticate per un massimo di sette giorni."
+    },
+    "mcp": {
+      "title": "MCP",
+      "description": "Connette agenti compatibili tramite l'API REST con OAuth e i permessi configurati per ogni membro.",
+      "status": {
+        "label": "Abilita MCP",
+        "description": "MCP richiede l'API REST. Disabilitarlo lascia l'API REST disponibile agli strumenti autorizzati."
+      },
+      "requiresApi": "Abilita l'API REST prima di abilitare MCP.",
+      "needsConfiguration": "Configura l'indirizzo del server, la chiave del cookie OAuth e i client OAuth prima di abilitare MCP.",
+      "usesApi": "MCP usa autorizzazioni, limiti, attività e blocco degli account dell'API REST.",
+      "saved": "Impostazioni MCP salvate",
+      "saveFailed": "Impossibile salvare le impostazioni MCP",
+      "unavailable": "Le impostazioni MCP non sono disponibili",
+      "conflict": "Le impostazioni sono cambiate. Ricaricale prima di salvare."
+    },
+    "caution": {
+      "title": "Attenzione: MCP può inviare dati del tracker fuori da questo sito",
+      "intro": "Tutto ciò che un agente connesso legge può essere inviato a un fornitore di IA terzo e conservato secondo le sue condizioni. Il fornitore può essere soggetto a leggi straniere come il CLOUD Act degli Stati Uniti, anche se i suoi server sono altrove.",
+      "otherMembers": "L’accesso ai messaggi privati o agli strumenti dello staff può divulgare dati di altri membri senza il loro consenso.",
+      "agentActions": "Un agente può commettere errori o seguire istruzioni fuorvianti incluse in messaggi del forum, commenti o descrizioni. Può agire con tutte le autorizzazioni che gli concedi.",
+      "leastPrivilege": "Concedi solo le autorizzazioni necessarie e revoca le connessioni che non usi più. La revoca non cancella i dati già inviati.",
+      "localModel": "Un modello eseguito localmente evita di condividere dati con un fornitore di IA se il client li conserva sul tuo dispositivo.",
+      "confirmEnable": "Comprendo questi rischi e voglio abilitare MCP."
+    },
+    "nav": "MCP"
+  }
+}

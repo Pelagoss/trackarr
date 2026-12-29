@@ -1,3 +1,4 @@
+import { pageLinkText, type PageLink } from '~~/shared/utils/sitePages';
 import type { HomeBranding } from '~/utils/home';
 import {
   NAV_GROUPS, NAV_ITEMS, isExternalUrl, isMenuLink, menuGroups,
@@ -26,12 +27,13 @@ export function linkItem(link: MenuLink): MenuItem {
 
 /** Member menu as arranged by the admin, limited to what this member can open */
 export function useSiteMenu(branding: () => HomeBranding | null | undefined, preview = false) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { user } = useUserSession();
   const appearance = useAppearance();
 
   function allowed(id: string) {
     const site = branding();
+    if (id === 'watchlist') return site?.watchlistEnabled !== false;
     if (id === 'shoutbox') return Boolean(site?.shoutboxEnabled);
     if (id === 'trophies') return site?.trophiesEnabled !== false;
     if (id === 'profile') return Boolean(user.value) || preview;
@@ -53,13 +55,27 @@ export function useSiteMenu(branding: () => HomeBranding | null | undefined, pre
     };
   }
 
-  const groups = computed<MenuGroup[]>(() => menuGroups(appearance.value.layout)
+  const { data: pages } = useAsyncData(computed(() => 'site-pages:' + (user.value?.id ?? 'guest')), usePageLoader<PageLink[]>('/api/pages'), {
+    immediate: !!user.value, watch: [() => user.value?.isAdmin, () => user.value?.isModerator],
+    // The menu and the command palette render together: on the server they share
+    // one read. In the browser a refresh after an edit must still ask again.
+    dedupe: import.meta.server ? 'defer' : 'cancel',
+  });
+  const groups = computed<MenuGroup[]>(() => {
+    const rows: MenuGroup[] = menuGroups(appearance.value.layout)
     .map((group) => ({
       id: group.id,
       text: group.label ?? (group.id in NAV_GROUPS ? t(NAV_GROUPS[group.id as NavGroupId]) : ''),
       items: group.items.filter((entry) => !entry.hidden && allowed(entry.id)).map(toItem),
     }))
-    .filter((group) => group.items.length));
+    .filter((group) => group.items.length);
+    if (user.value && pages.value?.length) {
+      rows.push({ id: 'custom-pages', text: t('sitePages.nav.label'), items: pages.value.map(link => ({
+        id: 'page-' + link.id, to: '/p/' + link.slug, text: pageLinkText(link, locale.value), icon: 'ph:article',
+      })) });
+    }
+    return rows;
+  });
 
   return { groups };
 }

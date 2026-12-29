@@ -15,9 +15,13 @@ const APP_OPTIONAL = [
   'SECURITY_WEBHOOK_URL',
   'HONEYPOT_BAN',
   'STORE_LAST_LOGIN_IP',
+  'BROWSER_CACHE_SECONDS',
   'PANIC_WATCHDOG_PROBES',
   'PANIC_WATCHDOG_IP_URLS',
   'PANIC_WATCHDOG_INTERVAL_SECONDS',
+  'MCP_ORIGIN',
+  'MCP_OAUTH_COOKIE_KEY',
+  'MCP_OAUTH_CLIENTS',
 ];
 const TRACKER_OPTIONAL = ['TRACKER_INTERVAL', 'TRACKER_SEED_INTERVAL', 'TRACKER_ALLOWED_CLIENTS', 'TRACKER_ALLOWED_USER_AGENTS'];
 const OPTIONAL = [...APP_OPTIONAL, ...TRACKER_OPTIONAL, 'TRACKER_MEMORY_LIMIT', 'CADDY_MEMORY_LIMIT'];
@@ -68,6 +72,14 @@ describe('optional production settings', () => {
     expect(reference).toContain(`\`${name}\``);
   });
 
+  // Asked, generated or carried over: a name the installer never mentions is
+  // lost when it rewrites .env
+  it('knows every variable the production Compose file reads', () => {
+    const names = [...new Set([...compose.matchAll(/\$\{([A-Z][A-Z0-9_]*)/g)].map(match => match[1]!))];
+    expect(names.length).toBeGreaterThan(20);
+    expect(names.filter(name => !new RegExp(`\\b${name}\\b`).test(install.replace(/^\s*#.*$/gm, '')))).toEqual([]);
+  });
+
   it('preserves the default container ceilings unless explicitly tuned', () => {
     expect(trackerService).toContain('memory: ${TRACKER_MEMORY_LIMIT:-1G}');
     expect(service(compose, 'caddy')).toContain('memory: ${CADDY_MEMORY_LIMIT:-1G}');
@@ -78,6 +90,15 @@ describe('optional production settings', () => {
     expect(keptNames).toContain('TRACKARR_DEMO');
     expect(example).toContain('TRACKARR_DEMO=false');
     expect(reference).toContain('`TRACKARR_DEMO`');
+  });
+
+  it('keeps the staff VPN check across upgrades', () => {
+    expect(appService).toContain('      STAFF_VPN_EXITS: ${STAFF_VPN_EXITS:-}\n');
+    expect(keptNames).toContain('STAFF_VPN_EXITS');
+    // The check reads the client address, which depends on the trusted proxies
+    expect(appService).toContain('TRUSTED_PROXIES: ${TRUSTED_PROXIES:-');
+    expect(keptNames).toContain('TRUSTED_PROXIES');
+    expect(reference).toContain('`STAFF_VPN_EXITS`');
   });
 
   // Read by Caddy, not by the app

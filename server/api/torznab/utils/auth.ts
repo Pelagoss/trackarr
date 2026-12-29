@@ -3,6 +3,8 @@
  * Handles passkey-based authentication for Torznab API
  */
 
+import { getClientIP } from '../../../utils/rateLimit';
+import { staffNetwork } from '../../../utils/staffNetwork';
 import { H3Event, createError } from 'h3';
 import { db, schema } from '../../../db';
 import { eq } from 'drizzle-orm';
@@ -53,6 +55,7 @@ export async function authenticateTorznab(
   const users = await db
     .select({
       id: schema.users.id,
+      reservedUntil: schema.users.reservedUntil,
       username: schema.users.username,
       passkey: schema.users.passkey,
       isBanned: schema.users.isBanned,
@@ -67,11 +70,11 @@ export async function authenticateTorznab(
 
   const user = users[0];
 
-  if (!user) {
+  if (!user || (user.reservedUntil && user.reservedUntil > Date.now())) {
     throw createTorznabError(event, TORZNAB_ERRORS.INCORRECT_CREDENTIALS);
   }
 
-  if (user.isBanned) {
+  if (user.isBanned || !staffNetwork.allows(user, getClientIP(event))) {
     throw createTorznabError(event, TORZNAB_ERRORS.ACCOUNT_SUSPENDED);
   }
 

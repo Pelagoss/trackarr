@@ -9,6 +9,24 @@ Go to **Upload → Cross-seed & recovery** (`/upload/cross-seed`). Start with Bi
 
 For a folder torrent, the save location is usually the **parent** of the torrent folder. If verification fails, check the path and file names before starting any transfer. The tool never modifies your client, original torrents or data files.
 
+## Find your personal announce URL
+
+Open **Integrations** from the account menu or go to `/integrations` on your tracker. The **BitTorrent announce URL** card contains the personal URL used by your torrent client. It is hidden by default. Use **Copy** and keep it private: it identifies your account to the tracker.
+
+These addresses serve different applications:
+
+| Address | Use it with |
+| --- | --- |
+| **BitTorrent announce URL** | A torrent client, such as qBittorrent, to announce a torrent you are already seeding. |
+| **RSS** | An RSS reader or an application's RSS automation. |
+| **Torznab** | An indexer application, such as Prowlarr. |
+
+### Add the tracker in qBittorrent
+
+Use the announce URL only for a torrent whose info hash already exists in this Trackarr catalogue. In qBittorrent WebUI, select the existing torrent, open the **Trackers** tab, right-click the tracker list and choose **Add trackers...**. Paste the complete personal announce URL, then save it. Keep the task and its data in place. Do not add a second copy of the same hash.
+
+For a different info hash, open **Upload → Cross-seed & recovery**, download the personalised `.torrent` proposed for the match, add it **stopped** in the original save location, and force a recheck. Start it only after qBittorrent reports 100%.
+
 ## My old tracker is gone
 
 Sign in on **one** successor you trust. Check its address independently. You need a local account there and the files on disk. Your previous ratio and account history stay with the original community. You can use this workflow even if both sites have federation turned off.
@@ -29,7 +47,7 @@ After a passkey reset, copy the new URL again. If interrupted, inspect the clien
 
 ### Preview and apply with qBittorrent 5
 
-Use the [local CLI](./upload-assistant#from-a-terminal) and the [qBittorrent WebUI settings](#add-matches-to-qbittorrent-5) below. Set `TRACKARR_API_KEY` to an API key from the **new** site's Integrations page. Migration ignores saved Trackarr credentials. Provide the origin of the old **announce service** without a path or passkey and the new website origin. If the new announce service uses a separate origin, verify it independently and set `TRACKARR_ANNOUNCE_ORIGIN` to that origin. Use HTTPS for remote destinations.
+Use the [local CLI](./upload-assistant#from-a-terminal) and the [qBittorrent WebUI settings](#add-matches-to-qbittorrent-5) below. Authorize the CLI on the **new** site first. With an existing script, an explicit `TRACKARR_API_KEY` for that site selects legacy mode. Provide the origin of the old **announce service** without a path or passkey and the new website origin. If the new announce service uses a separate origin, verify it independently and set `TRACKARR_ANNOUNCE_ORIGIN` to that origin. Use HTTPS for remote destinations.
 
 ```bash
 umask 077
@@ -98,7 +116,7 @@ Keep the tab open during publication. Standard member accounts share a limit of 
 
 ## Rebuild a community catalogue
 
-Install Trackarr and open registration or invite members as usual. An administrator with an archive can use the [upload CLI](./upload-assistant#from-a-terminal) with Node.js 20.3 or later. Set `TRACKARR_URL` and `TRACKARR_API_KEY` using the API key from **Integrations**. Existing torrent imports do not need media tools.
+Install Trackarr and open registration or invite members as usual. An administrator with an archive can use the [upload CLI](./upload-assistant#from-a-terminal) with Node.js 20.3 or later. Set `TRACKARR_URL` and [authorize the CLI](../integrations/rest-cli.md#authorize-once) on the machine that runs it. Existing torrent imports do not need media tools.
 
 ```bash
 node trackarr-upload.mjs ./archive --rescue --dry-run
@@ -119,6 +137,21 @@ The first command only downloads matches. The last also publishes missing torren
 
 Use `--lang fr` to generate descriptions in French, `--category` to override suggested categories, and `--tmdb-search` to opt in to movie and series searches. Dry runs include the proposed description in each report record. Review ambiguous titles in the web interface.
 
+### Resume a file export
+
+For a scheduled export, keep one private output directory and report per tracker and account. Use a fresh report name for each run. For example, with an authorized CLI profile:
+
+```bash
+umask 077
+node trackarr-upload.mjs ./batch-01 --cross-seed --matches-only --non-interactive --out ./ready > batch-01.jsonl
+```
+
+The CLI writes the report to standard output. It does not read it back. To prepare the next input directory, use complete JSON lines from an actual file export:
+
+1. Skip a source only if its current info hash matches `original`, the status was `matched` or `published`, and `ready/<target>.torrent` is still an intact regular file. A file name alone is not enough. Keep the original exports.
+2. Retry missing outputs, failed or interrupted entries, and any source without a confirmed result. Revisit `pending` after moderation and `missing` after the release becomes available. A preview or a `--catalog-only` report cannot confirm an export.
+3. If unsure, rerun the batch. The CLI downloads the personal torrent again to compare bytes and refuses to overwrite a different file. After a passkey reset, ignore earlier reports and export everything again to a fresh `--out` directory. The info hash can stay the same while the announce URL changes.
+
 ## Add matches to qBittorrent 5
 
 Use the CLI on a machine that can reach your [qBittorrent WebUI](https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-%28qBittorrent-5.0%29). Set `QBITTORRENT_URL` (defaults to `http://127.0.0.1:8080`), `QBITTORRENT_USERNAME` and `QBITTORRENT_PASSWORD` in your local environment. Use HTTPS for a remote WebUI. These settings are separate from Trackarr credentials.
@@ -130,6 +163,22 @@ node trackarr-upload.mjs ./export --cross-seed --matches-only --qbittorrent
 ```
 
 The CLI contacts qBittorrent directly. It skips pending uploads and existing targets. The original torrent must be present in qBittorrent with complete files and unchanged paths. The CLI adds each new match stopped in the original save folder and requests a recheck. It never starts transfers. Check for 100% in qBittorrent before starting the new torrents. Rerun after moderation to pick up newly approved releases. Use `--dry-run` for catalogue comparison without contacting qBittorrent.
+
+### Keep rechecks manageable
+
+Start with a directory of two or three exports, or one large release. Run one job at a time against the same client. For a scheduled job, prevent overlapping runs and wait for the previous batch's checks to finish before submitting the next directory.
+
+```bash
+node trackarr-upload.mjs ./batch-01 --cross-seed --matches-only --qbittorrent --non-interactive > checks-01.jsonl
+```
+
+The CLI submits requests in order. qBittorrent can still be checking files after the CLI exits. Read the report's `injection` field:
+
+- `recheck-requested` means qBittorrent received the request. Confirm that the check finished at 100% before starting the task. An earlier 100% reading can be stale.
+- `already-present` means the target hash exists in qBittorrent. The CLI checks before downloading the personal torrent and checks again during handoff. It leaves the existing task alone, even if a previous run stopped before requesting its check.
+- `pending-approval` means the CLI skipped the handoff. Rerun after approval.
+
+If you cannot confirm a check, keep the task stopped and inspect it in qBittorrent before requesting another one.
 
 ## Upgrading an existing tracker
 

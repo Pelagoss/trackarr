@@ -1,3 +1,10 @@
+export const apiRestAdminTabs = [
+  { id: 'config', label: 'mcp.tabs.overview', icon: 'ph:gear' },
+  { id: 'limits', label: 'mcp.tabs.limits', icon: 'ph:speedometer' },
+  { id: 'accounts', label: 'mcp.activity.accounts', icon: 'ph:users' },
+  { id: 'logs', label: 'mcp.tabs.log', icon: 'ph:list-bullets' },
+] as const;
+
 // The sidebar, page headings and command palette share the same destinations.
 export function useAdminNavigation() {
   const { t } = useI18n();
@@ -30,7 +37,7 @@ export function useAdminNavigation() {
     ] },
     { label: 'admin.layout.site', items: [
       page('settings', 'sliders-horizontal'), page('branding', 'paint-brush'),
-      page('appearance', 'palette', 'appearance.nav'), page('integrations', 'plugs-connected', 'enrichment.nav'), page('torznab', 'plugs'),
+      page('appearance', 'palette', 'appearance.nav'), page('pages', 'article', 'sitePages.nav'), page('plugins', 'puzzle-piece', 'plugins.nav'), page('integrations', 'plugs-connected', 'enrichment.nav'), page('torznab', 'plugs'),
       ...(demo.value === false ? [page('federation', 'share-network', 'federation')] : []),
       page('security', 'shield-check', 'safeguards.adminNav'),
     ] },
@@ -47,6 +54,7 @@ export function useAdminNavigation() {
       section('registration', 'admin.registration.title', 'user-plus', ['admin.registration.minRatioLabel', 'admin.registration.starterCreditLabel', 'admin.registration.inviteOnlyLabel']),
       section('announcements', 'admin.announcements.title', 'megaphone'),
       section('freeleech', 'freeleech.admin.title', 'gift'),
+      section('media', 'media.title', 'play-circle', ['media.rate', 'media.intro']),
       section('telegram', 'telegram.title', 'telegram-logo'),
     ],
     '/admin/security': [
@@ -79,6 +87,8 @@ export function useAdminNavigation() {
     ],
     '/admin/integrations': [
       section('metadata', 'enrichment.metadata.title', 'database', ['enrichment.tmdb.title', 'enrichment.posters', 'enrichment.banners', 'enrichment.rateLimit']),
+      section('api', 'mcp.api.title', 'brackets-curly', ['mcp.api.audience.label', 'mcp.api.capabilities.label', 'mcp.api.rateLimit.label']),
+      section('mcp', 'mcp.nav', 'robot', ['mcp.mcp.status.label', 'mcp.mcp.description']),
     ],
   };
   const tabs = computed(() => sections[current.value?.to ?? ''] ?? []);
@@ -96,6 +106,11 @@ export function useAdminNavigation() {
       return { key: to, to, label: t(tab.label), icon: tab.icon, meta: t(item.label),
         keywords: [tab.id, ...tab.terms.map(key => t(key)), tab.id === 'protection' ? '2FA' : ''].join(' ') };
     }),
+    ...(item.to === '/admin/integrations' ? apiRestAdminTabs.map(tab => {
+      const to = item.to + '?section=api&tab=' + tab.id;
+      return { key: to, to, label: t(tab.label), icon: tab.icon, meta: t('mcp.api.title'),
+        keywords: ['API REST', tab.id, t(tab.label)].join(' ') };
+    }) : []),
   ]));
   return { active, groups, current, tabs, selected, destinations };
 }

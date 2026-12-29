@@ -189,6 +189,8 @@ export const users = pgTable(
     isModerator: boolean('is_moderator').default(false).notNull(),
     isBanned: boolean('is_banned').default(false).notNull(),
     // Paid registration: locked until the sign-up payment is confirmed on-chain
+    // UTC milliseconds. Null for accounts created outside pre-registration.
+    reservedUntil: bigint('reserved_until', { mode: 'number' }),
     paymentPending: boolean('payment_pending').default(false).notNull(),
     // Multi-account guard: held while sharing an IP with another account,
     // until staff approve an appeal (then exempt from the check)
@@ -292,6 +294,7 @@ export const roles = pgTable('roles', {
   canReply: boolean('can_reply').default(true).notNull(),
   canComment: boolean('can_comment').default(true).notNull(),
   canCreateBounties: boolean('can_create_bounties').default(true).notNull(),
+  canWatch: boolean('can_watch').default(true).notNull(),
   minUploads: integer('min_uploads').default(0).notNull(),
   minGib: integer('min_gib').default(0).notNull(),
   priority: integer('priority').default(0).notNull(),
@@ -650,6 +653,66 @@ export const settings = pgTable('settings', {
   value: text('value').notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+
+export const mcpOAuthRecords = pgTable('mcp_oauth_records', {
+  key: text('key').primaryKey(),
+  model: text('model').notNull(),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+  grantId: text('grant_id'),
+  sessionUid: text('session_uid'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+}, table => [
+  index('mcp_oauth_records_grant_idx').on(table.grantId),
+  index('mcp_oauth_records_session_idx').on(table.sessionUid),
+  index('mcp_oauth_records_expiry_idx').on(table.expiresAt),
+]);
+
+export const mcpConnections = pgTable('mcp_connections', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  clientId: text('client_id').notNull(),
+  surface: text('surface').$type<'rest' | 'mcp'>().default('mcp').notNull(),
+  scopes: jsonb('scopes').$type<string[]>().notNull(),
+  sessionVersion: integer('session_version').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+}, table => [index('mcp_connections_owner_idx').on(table.userId, table.expiresAt)]);
+
+/** Administrator-held MCP suspension. The user keeps their account and can
+ * still use the site. MCP checks this row before every tool call. */
+export const mcpBlockedAccounts = pgTable('mcp_blocked_accounts', {
+  userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  blockedAt: timestamp('blocked_at', { withTimezone: true }).defaultNow().notNull(),
+  blockedBy: text('blocked_by').references(() => users.id, { onDelete: 'set null' }),
+});
+
+/** Per-account API activity retained for thirty days. It deliberately stores
+ * counters only, never request arguments, tokens, addresses or responses. */
+export const mcpActivityStats = pgTable('mcp_activity_stats', {
+  userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  requests: integer('requests').notNull().default(0),
+  reads: integer('reads').notNull().default(0),
+  writes: integer('writes').notNull().default(0),
+  errors: integer('errors').notNull().default(0),
+  limited: integer('limited').notNull().default(0),
+  durationTotalMs: bigint('duration_total_ms', { mode: 'number' }).notNull().default(0),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => [index('mcp_activity_stats_last_used_idx').on(table.lastUsedAt)]);
+
+/** Bounded global diagnostic journal. Each entry expires after seven days. */
+export const mcpActivityLogs = pgTable('mcp_activity_logs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  clientId: text('client_id').notNull(),
+  surface: text('surface').$type<'rest' | 'mcp'>().notNull(),
+  kind: text('kind').$type<'read' | 'write' | 'other'>().notNull(),
+  outcome: text('outcome').$type<'ok' | 'error' | 'limited'>().notNull(),
+  tool: text('tool'),
+  durationMs: integer('duration_ms').notNull(),
+}, table => [index('mcp_activity_logs_at_idx').on(table.at, table.id)]);
 
 // ============================================================================
 // Panic State (Emergency database encryption status)
@@ -1213,12 +1276,14 @@ export const shoutMessages = pgTable(
     body: text('body').notNull(),
     // The message this one answers, in the same channel
     replyTo: text('reply_to').references((): AnyPgColumn => shoutMessages.id, { onDelete: 'set null' }),
+    // Announcement of a new torrent: its name and uploader are read when shown
+    torrentId: text('torrent_id').references(() => torrents.id, { onDelete: 'cascade' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     // Soft delete: the line stays, the text is never sent again
     deletedAt: timestamp('deleted_at'),
     deletedBy: text('deleted_by'),
   },
-  (table) => [index('shout_messages_reply_idx').on(table.replyTo).where(sql`${table.replyTo} is not null`), index('shout_messages_channel_idx').on(table.channelId, table.createdAt)]
+  (table) => [uniqueIndex('shout_messages_torrent_idx').on(table.torrentId).where(sql`${table.torrentId} is not null`), index('shout_messages_reply_idx').on(table.replyTo).where(sql`${table.replyTo} is not null`), index('shout_messages_channel_idx').on(table.channelId, table.createdAt)]
 );
 
 export const shoutReactions = pgTable(
@@ -1402,3 +1467,23 @@ export const watchlist = pgTable('watchlist', {
   index('watchlist_torrent_ref_idx').on(table.torrentId),
   index('watchlist_uploader_ref_idx').on(table.uploaderId),
 ]);
+
+export const sitePages = pgTable('site_pages', {
+  id: text('id').primaryKey(),
+  revision: integer('revision').notNull(),
+  archived: boolean('archived').default(false).notNull(),
+  draft: jsonb('draft').notNull(),
+  published: jsonb('published'),
+});
+
+export const sitePlugins = pgTable('site_plugins', {
+  id: text('id').primaryKey(),
+  enabled: boolean('enabled').notNull().default(false),
+  revision: integer('revision').notNull(),
+  config: jsonb('config').notNull(),
+});
+
+export const pollVotes = pgTable('poll_votes', {
+  userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  choice: text('choice').notNull(),
+});

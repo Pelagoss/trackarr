@@ -22,6 +22,9 @@ services:
       NODE_ENV: production
       NITRO_SERVE_STATIC: "true"
       NUXT_APP_SECRET: ${NUXT_SESSION_SECRET}
+      MCP_ORIGIN: ${MCP_ORIGIN:-}
+      MCP_OAUTH_COOKIE_KEY: ${MCP_OAUTH_COOKIE_KEY:-}
+      MCP_OAUTH_CLIENTS: ${MCP_OAUTH_CLIENTS:-}
       # Served over plain HTTP locally: secure cookies would never be sent back
       NUXT_SESSION_COOKIE_SECURE: "false"
       # Direct connection to PostgreSQL (no PgBouncer for simplicity)
@@ -46,7 +49,9 @@ services:
       REDIS_COMMAND_TIMEOUT_MS: ${REDIS_COMMAND_TIMEOUT_MS:-}
       TRACKARR_PRESERVATION_REPORT: ${TRACKARR_PRESERVATION_REPORT:-}
       # false: do not store users.last_ip on register/login (disables multi-account guard and ban-last-IP)
+      STAFF_VPN_EXITS: ${STAFF_VPN_EXITS:-}
       STORE_LAST_LOGIN_IP: ${STORE_LAST_LOGIN_IP:-}
+      BROWSER_CACHE_SECONDS: ${BROWSER_CACHE_SECONDS:-}
       # Registration proof of work, in bits (empty: built-in default)
       POW_DIFFICULTY: ${POW_DIFFICULTY:-}
       TMDB_API_KEY: ${TMDB_API_KEY:-}

@@ -15,6 +15,14 @@
           {{ t('shoutbox.admin.enabled') }}
         </label>
         <p class="text-xs text-text-muted">{{ t('shoutbox.admin.enabledHint') }}</p>
+        <label v-if="releases" class="block space-y-1 pt-2">
+          <span class="block text-sm">{{ t('shoutbox.admin.releases') }}</span>
+          <select v-model="releases.channelId" class="input w-full sm:max-w-xs !py-2 text-sm" :disabled="saving" @change="saveReleases">
+            <option :value="null">{{ t('shoutbox.admin.releasesOff') }}</option>
+            <option v-for="c in channels" :key="c.id" :value="c.id">{{ c.name }}</option>
+          </select>
+          <span class="block text-xs text-text-muted">{{ t('shoutbox.admin.releasesHint') }}</span>
+        </label>
       </div>
     </div>
 
@@ -149,8 +157,9 @@ type Draft = Omit<Channel, 'id' | 'description'> & { id?: string; description: s
 
 const { t } = useI18n();
 
-const { data: settings } = await useFetch<{ enabled: boolean }>('/api/admin/shoutbox/settings');
+const { data: settings, refresh: refreshSettings } = await useFetch<{ enabled: boolean }>('/api/admin/shoutbox/settings');
 const { data: channels, refresh } = await useFetch<Channel[]>('/api/admin/shoutbox/channels', { default: () => [] });
+const { data: releases, refresh: refreshReleases } = await useFetch<{ channelId: string | null }>('/api/admin/shoutbox/releases');
 const { data: roles } = await useFetch<Array<{ id: string; name: string; color: string }>>('/api/admin/roles', {
   default: () => [],
 });
@@ -167,7 +176,8 @@ async function run(fn: () => Promise<unknown>) {
     await fn();
     message.value = { ok: true, text: t('shoutbox.admin.saved') };
   } catch (err) {
-    message.value = { ok: false, text: (err as { data?: { message?: string } }).data?.message ?? t('shoutbox.error') };
+    message.value = { ok: false, text: (err as { statusCode?: number }).statusCode === 409
+      ? t('plugins.conflict') : (err as { data?: { message?: string } }).data?.message ?? t('shoutbox.error') };
   } finally {
     saving.value = false;
   }
@@ -180,11 +190,25 @@ function saveSettings() {
     try {
       settings.value = await $fetch<{ enabled: boolean }>('/api/admin/shoutbox/settings', {
         method: 'PUT',
-        body: { enabled },
+        body: { enabled, previous: { enabled: !enabled } },
       });
+      void refreshNuxtData('shared:/api/branding');
     } catch (err) {
       // The checkbox already flipped: put it back to what is saved
       if (settings.value) settings.value.enabled = !enabled;
+      if ((err as { statusCode?: number }).statusCode === 409) await refreshSettings();
+      throw err;
+    }
+  });
+}
+
+function saveReleases() {
+  const channelId = releases.value?.channelId ?? null;
+  return run(async () => {
+    try {
+      await $fetch('/api/admin/shoutbox/releases', { method: 'PUT', body: { channelId } });
+    } catch (err) {
+      await refreshReleases();
       throw err;
     }
   });
@@ -223,7 +247,7 @@ function removeChannel(id: string) {
   return run(async () => {
     await $fetch(`/api/admin/shoutbox/channels/${id}`, { method: 'DELETE' });
     confirmDelete.value = null;
-    await refresh();
+    await Promise.all([refresh(), refreshReleases()]);
   });
 }
 

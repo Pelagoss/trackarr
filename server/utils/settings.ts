@@ -1,6 +1,6 @@
 import { isDemoMode } from './demo';
 import { DEFAULT_AUTH_SUBTITLE, resolveSiteLogo } from '../../shared/utils/brand';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { type DescriptionPolicy, parseDescriptionPolicy } from '../../shared/utils/descriptionPolicy';
 import { parseAppearance, type Appearance } from '../../shared/utils/appearance';
 import { clampArtworkBatchLimit, DEFAULT_ARTWORK_CREDITS_VISIBLE } from '../../shared/utils/artworkEnrichment';
@@ -19,6 +19,7 @@ import {
   DEFAULT_FOOTER_LINKS,
   parseFooterIconSize,
   parseFooterLinks,
+  refreshExpiredInvites,
   type FooterLink,
 } from '../../shared/utils/footerLinks';
 import {
@@ -38,6 +39,7 @@ function isEmptyHtml(html: string | null): boolean {
 
 export const SETTINGS_KEYS = {
   REGISTRATION_OPEN: 'registration_open',
+  MEDIA_PLAYER: 'media_player',
   MIN_RATIO: 'min_ratio',
   STARTER_UPLOAD: 'starter_upload',
   HNR_ENABLED: 'hnr_enabled',
@@ -62,6 +64,7 @@ export const SETTINGS_KEYS = {
   PAGE_TITLE_SUFFIX: 'page_title_suffix',
   WELCOME_MESSAGE: 'welcome_message',
   SITE_RULES: 'site_rules',
+  MCP_PANIC_GENERATION: 'mcp_panic_generation',
   ANNOUNCEMENT_VERSION: 'announcement_version',
   ANNOUNCEMENT_ENABLED: 'announcement_enabled',
   ANNOUNCEMENT_MESSAGE: 'announcement_message',
@@ -88,6 +91,7 @@ export const SETTINGS_KEYS = {
   PROFILE_COSMETICS: 'profile_cosmetics',
   // Seed streaks & quests (issue #265)
   STREAKS_MODE: 'streaks_mode',
+  STREAKS_RESUME_MODE: 'streaks_resume_mode',
   QUESTS_AUTO_CLAIM: 'quests_auto_claim',
   STREAK_THRESHOLD_SECONDS: 'streak_threshold_seconds',
   STREAK_MILESTONE_LADDER: 'streak_milestone_ladder',
@@ -97,8 +101,11 @@ export const SETTINGS_KEYS = {
   // Legacy disk uploads copied into the database (done once, by any node)
   UPLOADS_IMPORTED: 'uploads_imported',
   // Shoutbox
+  WATCHLIST_ENABLED: 'watchlist_enabled',
   SHOUTBOX_ENABLED: 'shoutbox_enabled',
   SHOUTBOX_SEEDED: 'shoutbox_seeded',
+  // JSON: the channel where new torrents are announced, and since when
+  SHOUTBOX_RELEASES: 'shoutbox_releases',
   // Moderation safeguards (on by default)
   SLUR_FILTER_ENABLED: 'slur_filter_enabled',
   SLUR_FILTER_WORDS: 'slur_filter_words', // extra words, one per line
@@ -155,11 +162,17 @@ const pendingReads = new Map<string, Promise<string | null>>();
 // served as valid for another minute)
 const generations = new Map<string, number>();
 
+let settingsRevision = 0;
+export function localSettingsRevision() {
+  return settingsRevision;
+}
+
 /**
- * Drop what this process remembers of a setting. Done by every write here;
- * call it yourself after the commit when the write went through a transaction.
+ * Drop what this process remembers of a setting. Done by every write here.
+ * Call it after commit when the write went through a transaction.
  */
 export function forgetSetting(key: string): void {
+  settingsRevision++;
   generations.set(key, (generations.get(key) ?? 0) + 1);
   settingsCache.delete(key);
   pendingReads.delete(key);
@@ -188,8 +201,33 @@ export async function getSettingFresh(
   key: string,
   executor: SettingsExecutor = db
 ): Promise<string | null> {
-  const result = await executor.select().from(settings).where(eq(settings.key, key)).limit(1);
-  return result[0]?.value ?? null;
+  return (await getSettingRow(key, executor))?.value ?? null;
+}
+
+export async function getSettingRow(key: string, executor: SettingsExecutor = db) {
+  const [row] = await executor.select().from(settings).where(eq(settings.key, key)).limit(1);
+  return row;
+}
+
+// Older versions can change the active policy without updating the resume
+// preference. Only trust a preference saved together with the current pause.
+export async function questResumePreference(tx: SettingsTransaction) {
+  const { STREAKS_MODE, STREAKS_RESUME_MODE } = SETTINGS_KEYS;
+  const rows = await tx.select().from(settings).where(inArray(settings.key, [STREAKS_MODE, STREAKS_RESUME_MODE]));
+  const saved = rows.find(row => row.key === STREAKS_RESUME_MODE);
+  if (!saved) return null;
+  const mode = rows.find(row => row.key === STREAKS_MODE);
+  if (mode?.updatedAt.getTime() !== saved.updatedAt.getTime()) {
+    throw createError({ statusCode: 409, message: 'Select a reward mode in quest settings before resuming.' });
+  }
+  return saved.value;
+}
+
+/** Read related flags from one database snapshot, including on a second replica. */
+export async function getSettingsFresh(keys: string[], executor: SettingsExecutor = db) {
+  const rows = await executor.select({ key: settings.key, value: settings.value })
+    .from(settings).where(inArray(settings.key, keys));
+  return new Map(rows.map(row => [row.key, row.value]));
 }
 
 /**
@@ -229,14 +267,15 @@ export async function getSetting(
 export async function setSetting(
   key: string,
   value: string,
-  executor: SettingsExecutor = db
+  executor: SettingsExecutor = db,
+  updatedAt = new Date()
 ): Promise<void> {
   await executor
     .insert(settings)
-    .values({ key, value, updatedAt: new Date() })
+    .values({ key, value, updatedAt })
     .onConflictDoUpdate({
       target: settings.key,
-      set: { value, updatedAt: new Date() },
+      set: { value, updatedAt },
     });
 
   // Invalidate cache
@@ -351,8 +390,8 @@ export async function setDescriptionPolicy(policy: DescriptionPolicy): Promise<v
  * the staff tools. Off by default: on, it would lock every existing staff
  * member out of them until they set it up.
  */
-export async function isStaffTwoFactorRequired(): Promise<boolean> {
-  return (await getSetting(SETTINGS_KEYS.STAFF_TWO_FACTOR_REQUIRED)) === 'true';
+export async function isStaffTwoFactorRequired(executor: SettingsExecutor = db): Promise<boolean> {
+  return (await getSetting(SETTINGS_KEYS.STAFF_TWO_FACTOR_REQUIRED, executor)) === 'true';
 }
 
 export async function setStaffTwoFactorRequired(required: boolean): Promise<void> {
@@ -367,11 +406,13 @@ export async function setNoRolePermissions(permissions: NoRolePermissions): Prom
   await setSetting(SETTINGS_KEYS.NO_ROLE_PERMISSIONS, JSON.stringify(permissions));
 }
 
-/**
- * Check if the shoutbox is enabled (on by default)
- */
+export function shoutboxAllowed(value: string | null | undefined) {
+  return !isDemoMode() && value !== 'false';
+}
+
+/** Check the committed setting, including for polls on another replica. */
 export async function isShoutboxEnabled(): Promise<boolean> {
-  return !isDemoMode() && (await getSetting(SETTINGS_KEYS.SHOUTBOX_ENABLED)) !== 'false';
+  return shoutboxAllowed(await getSettingFresh(SETTINGS_KEYS.SHOUTBOX_ENABLED));
 }
 
 /**
@@ -701,7 +742,8 @@ export async function getFooterLinks(): Promise<FooterLink[]> {
   const value = await getSetting(SETTINGS_KEYS.FOOTER_LINKS);
   if (value === null) return DEFAULT_FOOTER_LINKS;
   try {
-    return parseFooterLinks(JSON.parse(value)) ?? DEFAULT_FOOTER_LINKS;
+    const links = parseFooterLinks(JSON.parse(value));
+    return links ? refreshExpiredInvites(links) : DEFAULT_FOOTER_LINKS;
   } catch {
     return DEFAULT_FOOTER_LINKS;
   }
@@ -752,14 +794,29 @@ export async function lockAppearance(tx: SettingsTransaction): Promise<Appearanc
   return parseAppearance(await getSettingFresh(SETTINGS_KEYS.APPEARANCE, tx));
 }
 
-/** Change the stored appearance without losing a concurrent change */
+/** The home page exactly as stored, including what this version cannot read */
+function storedHome(raw: string | null): unknown {
+  try {
+    const value: unknown = JSON.parse(raw ?? 'null');
+    return value && typeof value === 'object' && 'home' in value ? value.home : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Change everything but the home page without losing a concurrent change. The
+ * home page is written back untouched: a newer version may have published it.
+ * Only PUT /api/admin/appearance/home replaces it.
+ */
 export async function updateAppearance(
   change: (current: Appearance) => Appearance
 ): Promise<{ current: Appearance; next: Appearance }> {
   const result = await db.transaction(async (tx) => {
     const current = await lockAppearance(tx);
     const next = change(current);
-    await setSetting(SETTINGS_KEYS.APPEARANCE, JSON.stringify(next), tx);
+    const home = storedHome(await getSettingFresh(SETTINGS_KEYS.APPEARANCE, tx));
+    await setSetting(SETTINGS_KEYS.APPEARANCE, JSON.stringify(home === undefined ? next : { ...next, home }), tx);
     return { current, next };
   });
   forgetSetting(SETTINGS_KEYS.APPEARANCE);
@@ -781,19 +838,25 @@ export interface ArtworkEnrichmentSettings {
  * Off by default: artwork from external metadata is an explicit opt-in.
  * The worker also refuses to run without a server-side TMDB_API_KEY.
  */
-export async function getArtworkEnrichmentSettings(): Promise<ArtworkEnrichmentSettings> {
-  const [posters, banners, rateLimit, creditsVisible] = await Promise.all([
-    getSetting(SETTINGS_KEYS.ARTWORK_ENRICHMENT_POSTERS),
-    getSetting(SETTINGS_KEYS.ARTWORK_ENRICHMENT_BANNERS),
-    getSetting(SETTINGS_KEYS.ARTWORK_ENRICHMENT_RATE_LIMIT),
-    getSetting(SETTINGS_KEYS.ARTWORK_CREDITS_VISIBLE),
-  ]);
+export async function getArtworkEnrichmentSettings(executor: SettingsExecutor = db): Promise<ArtworkEnrichmentSettings> {
+  const { ARTWORK_ENRICHMENT_POSTERS, ARTWORK_ENRICHMENT_BANNERS, ARTWORK_ENRICHMENT_RATE_LIMIT, ARTWORK_CREDITS_VISIBLE } = SETTINGS_KEYS;
+  const values = await getSettingsFresh([
+    ARTWORK_ENRICHMENT_POSTERS, ARTWORK_ENRICHMENT_BANNERS, ARTWORK_ENRICHMENT_RATE_LIMIT, ARTWORK_CREDITS_VISIBLE,
+  ], executor);
   return {
-    posters: posters === 'true',
-    banners: banners === 'true',
-    rateLimit: clampArtworkBatchLimit(Number(rateLimit)),
-    creditsVisible: creditsVisible === null ? DEFAULT_ARTWORK_CREDITS_VISIBLE : creditsVisible === 'true',
+    posters: values.get(ARTWORK_ENRICHMENT_POSTERS) === 'true',
+    banners: values.get(ARTWORK_ENRICHMENT_BANNERS) === 'true',
+    rateLimit: clampArtworkBatchLimit(Number(values.get(ARTWORK_ENRICHMENT_RATE_LIMIT) ?? null)),
+    creditsVisible: creditsVisible(values.get(ARTWORK_CREDITS_VISIBLE)),
   };
+}
+
+function creditsVisible(value: string | null | undefined) {
+  return value == null ? DEFAULT_ARTWORK_CREDITS_VISIBLE : value === 'true';
+}
+
+export async function artworkCreditsVisible() {
+  return creditsVisible(await getSetting(SETTINGS_KEYS.ARTWORK_CREDITS_VISIBLE));
 }
 
 /**

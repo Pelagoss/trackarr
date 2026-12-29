@@ -42,7 +42,7 @@ An import is published at once when both are true:
 | 201 | `created` | Listing created, published or pending |
 | 200 | `duplicate` | Already on the tracker. Nothing was written |
 | 200 | `new` | Dry run: the release would be created |
-| 401, 403 | | Invalid API key, or no upload permission |
+| 401, 403 | | Invalid API key, no upload permission, or **Allow legacy import tools** turned off in **REST API** |
 | 422 | | Invalid or unsupported torrent |
 | 409, 429, 502, 503 | | Try again later |
 

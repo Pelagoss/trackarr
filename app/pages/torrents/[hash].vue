@@ -4,7 +4,11 @@
       <Icon name="ph:arrow-left" class="rtl:-scale-x-100" aria-hidden="true" />{{ t('torrents.detail.backToIndex') }}
     </NuxtLink>
 
-    <div v-if="torrent.banner" class="panorama">
+    <!-- The screen takes the place of the banner, once its code has arrived -->
+    <LazyMediaPlayer v-if="playerOpen && torrent.playerEnabled" :key="torrent.infoHash" :hash="torrent.infoHash" @vue:mounted="playerReady = true"
+      :poster="torrent.poster ? `/uploads/${torrent.poster}` : undefined"
+      :banner="torrent.banner ? `/uploads/${torrent.banner}` : undefined" />
+    <div v-if="torrent.banner && !(playerOpen && playerReady)" class="panorama">
       <img :src="`/uploads/${torrent.banner}`" alt=""
       class="w-full h-full object-cover" />
     </div>
@@ -59,12 +63,18 @@
         <TorrentDownload :hash="torrent.infoHash" class="btn btn-primary" @click="downloadHint?.dismiss()">
           <Icon name="ph:download-simple" aria-hidden="true" />{{ t('torrents.detail.download') }}
         </TorrentDownload>
+        <button v-if="torrent.playerEnabled" class="btn btn-secondary" :aria-expanded="playerOpen" @click="playerOpen = !playerOpen">
+          <Icon :name="playerOpen ? 'ph:x' : 'ph:play-fill'" />{{ t(playerOpen ? 'common.close' : 'media.title') }}
+        </button>
         <WatchToggle class="btn btn-secondary" type="torrent" :target="torrent.infoHash" labelled />
         <NuxtLink v-if="torrent.isApproved" :to="{path:'/upload',query:{version:torrent.infoHash}}" class="btn btn-secondary">
           <Icon name="ph:stack-plus" />{{ t('torrents.detail.addVersion') }}
         </NuxtLink>
         <button v-if="canEdit" type="button" class="btn btn-secondary" @click="showEditModal = true">
           <Icon name="ph:pencil-simple" aria-hidden="true" />{{ t('common.edit') }}
+        </button>
+        <button v-if="canTransfer" type="button" class="btn btn-secondary" @click="showTransfer = true">
+          <Icon name="ph:user-switch" aria-hidden="true" />{{ t('torrents.transfer.action') }}
         </button>
         <button type="button" class="btn btn-ghost !px-2" :title="t('torrents.detail.report')" :aria-label="t('torrents.detail.report')" @click="showReport = true">
           <Icon name="ph:flag" class="block" />
@@ -162,40 +172,42 @@
           </h2>
           <ul v-if="torrent.comments.length" class="divide-y divide-border">
             <li v-for="comment in torrent.comments" :id="`comment-${comment.id}`" :key="comment.id" class="px-4 py-3 group">
-              <div class="flex items-baseline gap-2">
-                <NuxtLink v-if="comment.author" :to="`/users/${comment.author.id}`" class="text-sm font-medium hover:underline underline-offset-2">{{ comment.author.username }}</NuxtLink>
+              <div class="flex flex-wrap items-baseline gap-2">
+                <NuxtLink v-if="comment.author" :to="`/users/${comment.author.id}`" class="min-w-0 break-words text-sm font-medium hover:underline underline-offset-2">{{ comment.author.username }}</NuxtLink>
                 <span class="text-xs text-text-muted" :title="formatDate(comment.createdAt)">{{ formatAge(comment.createdAt) }}</span>
                 <span v-if="comment.updatedAt && comment.updatedAt !== comment.createdAt" class="text-xs text-text-muted">{{ t('torrents.detail.edited') }}</span>
-                <button
-                  v-if="comment.author"
-                  type="button"
-                  class="ms-auto p-1 rounded text-text-muted hover:text-text-primary opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
-                  :title="t('replies.replyTo', { name: comment.author.username })"
-                  :aria-label="t('replies.replyTo', { name: comment.author.username })"
-                  @click="startReply(comment.id, comment.author.username)"
-                >
-                  <Icon name="ph:arrow-bend-up-left" class="block text-sm rtl:-scale-x-100" />
-                </button>
-                <button
-                  v-if="canEditComment(comment)"
-                  type="button"
-                  class="p-1 rounded text-text-muted hover:text-text-primary opacity-0 group-hover:opacity-100 focus:opacity-100"
-                  :title="t('common.edit')"
-                  :aria-label="t('common.edit')"
-                  @click="startCommentEdit(comment)"
-                >
-                  <Icon name="ph:pencil-simple" class="block text-sm" />
-                </button>
-                <button
-                  v-if="canDeleteComment(comment)"
-                  type="button"
-                  class="p-1 rounded text-text-muted hover:text-danger opacity-0 group-hover:opacity-100 focus:opacity-100"
-                  :title="t('common.delete')"
-                  :aria-label="t('common.delete')"
-                  @click="deleteComment(comment.id)"
-                >
-                  <Icon name="ph:trash" class="block text-sm" />
-                </button>
+                <div class="ms-auto flex shrink-0 gap-2">
+                  <button
+                    v-if="comment.author"
+                    type="button"
+                    class="tap p-1 rounded text-text-muted hover:text-text-primary opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
+                    :title="t('replies.replyTo', { name: comment.author.username })"
+                    :aria-label="t('replies.replyTo', { name: comment.author.username })"
+                    @click="startReply(comment.id, comment.author.username)"
+                  >
+                    <Icon name="ph:arrow-bend-up-left" class="block text-sm rtl:-scale-x-100" />
+                  </button>
+                  <button
+                    v-if="canEditComment(comment)"
+                    type="button"
+                    class="tap p-1 rounded text-text-muted hover:text-text-primary opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
+                    :title="t('common.edit')"
+                    :aria-label="t('common.edit')"
+                    @click="startCommentEdit(comment)"
+                  >
+                    <Icon name="ph:pencil-simple" class="block text-sm" />
+                  </button>
+                  <button
+                    v-if="canDeleteComment(comment)"
+                    type="button"
+                    class="tap p-1 rounded text-text-muted hover:text-danger opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100"
+                    :title="t('common.delete')"
+                    :aria-label="t('common.delete')"
+                    @click="deleteComment(comment.id)"
+                  >
+                    <Icon name="ph:trash" class="block text-sm" />
+                  </button>
+                </div>
               </div>
               <ReplyQuote v-if="comment.quote" :quote="comment.quote" class="mt-1" :to="{ query: { ...route.query, commentsPage: comment.quote.page }, hash: `#comment-${comment.quote.id}` }"
                 @click="jump(`comment-${comment.quote.id}`)" />
@@ -242,7 +254,7 @@
               <dt class="text-xs text-text-muted">{{ t('torrents.detail.infoHash') }}</dt>
               <dd class="flex items-center gap-2 mt-0.5">
                 <code class="num text-xs text-text-secondary break-all">{{ torrent.infoHash }}</code>
-                <button type="button" class="p-1 rounded btn-ghost shrink-0" :title="copied ? t('shell.user.copied') : t('torrents.detail.copyHash')" :aria-label="t('torrents.detail.copyHash')" @click="copyHash">
+                <button type="button" class="tap p-1 rounded btn-ghost shrink-0" :title="copied ? t('shell.user.copied') : t('torrents.detail.copyHash')" :aria-label="t('torrents.detail.copyHash')" @click="copyHash">
                   <Icon :name="copied ? 'ph:check' : 'ph:copy'" class="block text-sm" />
                 </button>
               </dd>
@@ -278,6 +290,7 @@
     </div>
 
     <EditTorrentModal :is-open="showEditModal" :torrent="editableTorrent" @close="showEditModal = false" @saved="refresh" />
+    <TransferTorrentModal v-if="canTransfer" :is-open="showTransfer" :hash="torrent.infoHash" :name="torrent.name" @close="showTransfer = false" @saved="refresh" />
     <ReportModal :is-open="showReport" target-type="torrent" :target-id="torrent.id" @close="showReport = false" @submitted="showReport = false" />
 
     <!-- Delete confirmation -->
@@ -341,6 +354,7 @@ interface TorrentDetail {
   description: string | null;
   uploaderId: string | null;
   federated: boolean;
+  playerEnabled: boolean;
   strictHold: boolean;
   uploader: { id: string; username: string } | null;
   categoryId: string | null;
@@ -372,6 +386,7 @@ const hash = route.params.hash as string;
 const { page: commentsPage, clampPage } = useListPage('commentsPage');
 const { data: torrent, error, refresh } = await useFetch<TorrentDetail>(`/api/torrents/${hash}`, {
   query: { commentsPage },
+  $fetch: usePageFetch(),
 });
 clampPage(() => torrent.value?.commentPagination.pages);
 if (error.value || !torrent.value) {
@@ -380,13 +395,18 @@ if (error.value || !torrent.value) {
 useHead({ title: () => torrent.value?.name ?? '' });
 
 const { user } = useUserSession();
+const playerOpen = ref(route.query.player === '1');
+const playerReady = ref(false);
 const downloadHint = ref<{ dismiss: () => void } | null>(null);
 const isStaff = computed(() => Boolean(user.value?.isAdmin || user.value?.isModerator));
 const canEdit = computed(() => Boolean(user.value && (torrent.value?.uploaderId === user.value.id || isStaff.value)));
+// Imported listings belong to no member
+const canTransfer = computed(() => Boolean(user.value?.isAdmin && torrent.value && !torrent.value.federated));
 const canDeleteComment = (comment: Comment) => Boolean(user.value && (comment.authorId === user.value.id || isStaff.value));
 const canEditComment = (comment: Comment) => canEditContent(user.value, comment);
 
 const showEditModal = ref(false);
+const showTransfer = ref(false);
 const showReport = ref(false);
 const showDeleteConfirm = ref(false);
 const isDeleting = ref(false);

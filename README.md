@@ -9,9 +9,16 @@
 
 <br>
 
-[![Live demo](https://img.shields.io/badge/Live_demo-93e8d1?style=for-the-badge)](https://trackarr.florianargaud.com/) [![Documentation](https://img.shields.io/badge/Documentation-0b1a33?style=for-the-badge)](https://florianjs.github.io/trackarr/) [![Discord](https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/bbbkCPkdRk) [![Latest release](https://img.shields.io/github/v/release/florianjs/trackarr?style=for-the-badge&label=Release&labelColor=0b1a33&color=5b3f8c)](https://github.com/florianjs/trackarr/releases/latest)
+[![Live demo](https://img.shields.io/badge/Live_demo-93e8d1?style=for-the-badge)](https://trackarr.florianargaud.com/) [![Documentation](https://img.shields.io/badge/Documentation-0b1a33?style=for-the-badge)](https://florianjs.github.io/trackarr/) [![Discord](https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/pC5J6aPmsU) [![Latest release](https://img.shields.io/github/v/release/florianjs/trackarr?style=for-the-badge&label=Release&labelColor=0b1a33&color=5b3f8c)](https://github.com/florianjs/trackarr/releases/latest)
 
 </div>
+
+> [!IMPORTANT]
+> **Trackarr is independent.** We are not, and never will be, affiliated with any tracker running in production.
+>
+> This project is for educational purposes, and we support projects that stay within the law. You are responsible for your own tracker and for what is shared on it.
+>
+> Before you start one, take the time to choose your hosting provider and domain registrar carefully: read their terms of use, and check the laws that apply to you and to them.
 
 ## Install
 
@@ -71,6 +78,23 @@ Private messages, forum, shoutbox, comments and bounties.
 | 📤 **[Upload assistant](https://florianjs.github.io/trackarr/guide/upload-assistant)** | Files in, published torrent out: MediaInfo, screenshots and description, on the web or from the command line |
 | 🌱 **[Cross-seed](https://florianjs.github.io/trackarr/guide/cross-seed)** | Match files you already have and send them to qBittorrent |
 | 📥 **[Automatic import](doc/guide/auto-import.md)** | Your torrent client sends what it completed, Trackarr writes the listing |
+
+<br>
+
+<a href="https://florianjs.github.io/trackarr/guide/media-player">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="doc/public/player-intro.webp">
+    <img src="doc/public/player-intro.gif" width="100%" alt="Trackarr intro: a lighthouse under a full moon, with the arms of the Kraken rising from the sea.">
+  </picture>
+</a>
+
+<h3>🍿 Press play</h3>
+
+Watch or listen on the torrent page, streamed from the seeders without downloading first. Choose audio tracks and subtitles, jump anywhere, or cast to another screen. Staff decide what playback costs in ratio, from nothing to the full amount. [How it works](https://florianjs.github.io/trackarr/guide/media-player)
+
+**[▶ Try it on the live demo](https://trackarr.florianargaud.com/torrents/c013a5877cf7908aca5c9a6ed2489744b1e930a9)**: create an account, then play the film at the top of the home page.
+
+<img src="doc/public/screens/player.webp" width="100%" alt="Media player on a torrent page, with its controls over the picture and subtitles on">
 
 <br>
 
@@ -177,14 +201,20 @@ Thanks to all our contributors! Sorted by number of commits.
 
 | Avatar | Contributor | Commits |
 | :----: | ----------- | :-----: |
+| <img src="https://avatars.githubusercontent.com/u/256776133?s=80" width="40" height="40" alt=""> | **[Unidarks](https://github.com/Unidarks)** | 39 |
 | <img src="https://avatars.githubusercontent.com/u/184500545?s=80" width="40" height="40" alt=""> | **[Leadernelson](https://github.com/Leadernelson)** | 7 |
-| <img src="https://avatars.githubusercontent.com/u/256776133?s=80" width="40" height="40" alt=""> | **[Unidarks](https://github.com/Unidarks)** | 7 |
 | <img src="https://avatars.githubusercontent.com/u/50747004?s=80" width="40" height="40" alt=""> | **[Dim145](https://github.com/Dim145)** | 4 |
 | <img src="https://avatars.githubusercontent.com/u/64362443?s=80" width="40" height="40" alt=""> | **[IkiaeM](https://github.com/IkiaeM)** | 3 |
 | <img src="https://avatars.githubusercontent.com/u/176767717?s=80" width="40" height="40" alt=""> | **[BalderSKY](https://github.com/BalderSKY)** | 1 |
 
 <!-- CONTRIBUTORS:END -->
 
+## Sponsors
+
+Trackarr is free and open source, and we are open to sponsors. Your support helps with the costs of the project, such as the VPS and servers we rent to test installations, updates and performance under load.
+
+[Sponsor on GitHub](https://github.com/sponsors/florianjs), or [talk to us on Discord](https://discord.gg/pC5J6aPmsU) to help in another way, for example with server time or hosting credit.
+
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE), by [Florian ARGAUD](https://florianargaud.com)

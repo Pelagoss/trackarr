@@ -4,6 +4,7 @@
  * Implements request validation, suspicious activity detection, and security headers
  */
 
+import { requireStaffNetwork, staffNetwork } from '../utils/staffNetwork';
 import { isDemoMode } from '../utils/demo';
 import {
   blacklistIP,
@@ -118,6 +119,16 @@ export default defineEventHandler(async (event) => {
   // Includes channel management and moderation on the demo.
   if (isDemoMode() && /^\/api\/(?:admin\/|mod\/)?shoutbox(?:\/|$)/i.test(pathname)) {
     throw createError({ statusCode: 404, message: 'Shoutbox is disabled on the demo.' });
+  }
+
+  // Only the admin preview endpoint can resolve an audience. Even reading
+  // the live quest board may grant rewards, so never treat it as a preview.
+  if (path.includes('?') && /^\/api\/(?:plugins|quests|shoutbox|auth\/register|admin\/(?:plugins|quests|shoutbox))(?:\/|$)/i.test(pathname)
+      && pathname !== '/api/admin/plugins/preview') {
+    const query = getQuery(event);
+    if (['preview', 'audience', 'role'].some(key => Object.hasOwn(query, key))) {
+      throw createError({ statusCode: 400, message: 'Use the read-only plugin preview' });
+    }
   }
 
   // Get client info
@@ -238,18 +249,19 @@ export default defineEventHandler(async (event) => {
       if (problem) throw createError(problem);
     }
 
-    // DDoS detection for API routes
-    if (!internal) await detectDDoS(event);
+    // DDoS detection for API routes (blacklist already checked above)
+    if (!internal) await detectDDoS(event, true);
   }
 
   // Rate limit check for tracker endpoints (high volume)
   if (!internal && (pathname.includes('/announce') || pathname.includes('/scrape'))) {
-    await detectDDoS(event);
+    await detectDDoS(event, true);
   }
 
   // 2. Check User Ban and session revocation (for authenticated sessions)
   // Skip for auth routes and Torznab API (has its own passkey auth)
-  if (!pathname.startsWith('/api/auth/') && !pathname.startsWith('/api/torznab')) {
+  const checkNetwork = staffNetwork.configured && !internal;
+  if (checkNetwork || (!pathname.startsWith('/api/auth/') && !pathname.startsWith('/api/torznab'))) {
     const session = await getUserSession(event);
 
     if (session.user) {
@@ -269,6 +281,10 @@ export default defineEventHandler(async (event) => {
           throw sessionRejection(check);
         }
       } else {
+        if (checkNetwork && dbUser && !staffNetwork.allows(dbUser, ip)) {
+          await clearUserSession(event);
+          requireStaffNetwork(dbUser, ip);
+        }
         // Cache DB state to avoid redundant queries in requireAuthSession
         event.context.authUser = dbUser;
       }

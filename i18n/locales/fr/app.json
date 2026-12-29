@@ -292,6 +292,15 @@
       "confirmBulkDelete": "Supprimer les {count} torrents sélectionnés ? Action irréversible.",
       "bulkPartial": "Non validés, toujours en attente (réessayez) : {count}"
     },
+    "transfer": {
+      "action": "Changer de propriétaire",
+      "title": "Changer le propriétaire",
+      "text": "Le nouveau propriétaire pourra modifier et supprimer ce torrent, qui comptera parmi ses uploads. Les points déjà gagnés ne sont pas transférés.",
+      "newOwner": "Nouveau propriétaire (nom ou ID)",
+      "submit": "Changer de propriétaire",
+      "done": "{user} est maintenant propriétaire de ce torrent.",
+      "failed": "Impossible de changer le propriétaire."
+    },
     "detail": {
       "versionHint": "Vérifiez les identifiants de l’œuvre et précisez la qualité, la langue et l’audio dans le nom du torrent.",
       "quality": "Qualité",
@@ -1457,13 +1466,13 @@
       "label": "Intégrations",
       "description": "Services externes et règles d’enrichissement des fiches"
     },
-    "intro": "Complète les affiches et les covers paysage manquantes.",
+    "intro": "Ajoute les affiches et les bannières manquantes.",
     "metadata": {
       "title": "Métadonnées",
       "description": "Source active et règles de complétion des visuels. Les données de release et les torrents ne sont jamais modifiés."
     },
     "posters": "Compléter les affiches manquantes",
-    "banners": "Compléter les covers paysage manquantes",
+    "banners": "Compléter les bannières manquantes",
     "scanDisclosure": "Lors d’un scan, Trackarr transmet à TMDb les identifiants TMDb des releases éligibles de films ou de séries auxquelles il manque un visuel activé. Les requêtes utilisent la clé TMDb configurée et proviennent de l’adresse IP de ce serveur.",
     "rateLimit": "Fiches par heure",
     "rateLimitDescription": "Objectif de fiches distinctes à examiner par heure. Les appels aux fournisseurs sont cadencés et peuvent ralentir ce rythme.",

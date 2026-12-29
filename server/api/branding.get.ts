@@ -1,4 +1,8 @@
 import { isDemoMode } from '../utils/demo';
+import { playerSettings } from '../media/policy';
+import demo from '../media/demo.json';
+import { db, schema } from '../db';
+import { eq } from 'drizzle-orm';
 import {
   getSiteName,
   getSiteLogo,
@@ -14,13 +18,19 @@ import {
   getFooterLinks,
   getFooterIconSize,
   getFooterTagline,
-  getArtworkEnrichmentSettings,
-  isShoutboxEnabled,
+  artworkCreditsVisible,
   getWarrantCanary,
 } from '../utils/settings';
-import { trophiesEnabled } from '../utils/trophies';
+import { getBrandingPluginSettings } from '../utils/integratedPlugins';
 import { canaryExpiresAt } from '../../shared/utils/canary';
 import { sanitizeRichText } from '../utils/sanitize';
+
+async function demoFilm() {
+  if (!isDemoMode() || !(await playerSettings(false)).enabled) return;
+  const [film] = await db.select({ active: schema.torrents.isActive, approved: schema.torrents.isApproved })
+    .from(schema.torrents).where(eq(schema.torrents.infoHash, demo.hash));
+  if (film?.active && film.approved) return demo.hash;
+}
 
 /**
  * GET /api/branding
@@ -38,20 +48,22 @@ export default defineEventHandler(async () => {
   const authSubtitle = await getAuthSubtitle();
   const footerText = await getFooterText();
   const pageTitleSuffix = await getPageTitleSuffix();
-  const [footerLinks, footerIconSize, footerTagline, shoutboxEnabled, canary, artwork] = await Promise.all([
+  const [footerLinks, footerIconSize, footerTagline, plugins, canary, artwork] = await Promise.all([
     getFooterLinks(),
     getFooterIconSize(),
     getFooterTagline(),
-    isShoutboxEnabled(),
+    getBrandingPluginSettings(),
     getWarrantCanary(),
-    getArtworkEnrichmentSettings(),
+    artworkCreditsVisible(),
   ]);
 
   // Rich text fields are rendered with v-html: sanitize on the way out so
   // values stored before sanitization was added are covered too.
   return {
     demoMode: isDemoMode(),
-    trophiesEnabled: await trophiesEnabled(),
+    demoFilm: await demoFilm(),
+    trophiesEnabled: plugins.trophiesEnabled,
+    questsEnabled: plugins.mode !== 'off' && plugins.trophiesEnabled,
     siteName: sanitizeRichText(siteName),
     siteLogo,
     siteLogoImage,
@@ -66,8 +78,9 @@ export default defineEventHandler(async () => {
     footerLinks, // Validated: known icons, http(s)/mailto URLs only
     footerIconSize, // Pixels: whole number from 12 to 32
     footerTagline, // Plain text; null = default, '' = hidden
-    artworkCreditsVisible: artwork.creditsVisible,
-    shoutboxEnabled, // Hides the shoutbox link and widget when off
+    artworkCreditsVisible: artwork,
+    watchlistEnabled: plugins.watchlistEnabled,
+    shoutboxEnabled: plugins.shoutboxEnabled, // Hides the shoutbox link and widget when off
     // Yellow canary of the footer: shown while this date is in the future
     canaryValidUntil: canary ? canaryExpiresAt(canary).toISOString() : null,
   };

@@ -1,8 +1,13 @@
 {
   "name": "trackarr",
-  "version": "2.5.3",
+  "version": "2.7.2",
   "type": "module",
   "private": true,
+  "homepage": "https://florianjs.github.io/trackarr/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/florianjs/trackarr.git"
+  },
   "scripts": {
     "prebuild": "node scripts/build-cli.mjs",
     "build:cli": "node scripts/build-cli.mjs",
@@ -17,6 +22,7 @@
     "db:studio": "npx drizzle-kit studio",
     "test": "vitest",
     "test:security": "vitest run tests/security",
+    "test:pages": "node tests/page-cost/run.mjs",
     "test:coverage": "vitest run --coverage",
     "publish:public": "./scripts/publish-public.sh"
   },
@@ -31,6 +37,7 @@
     "@fontsource/nunito": "^5.3.1",
     "@fontsource/source-serif-4": "5.3.2",
     "@fontsource/space-grotesk": "^5.3.1",
+    "@modelcontextprotocol/server": "2.6.0",
     "@noble/hashes": "^2.5.1",
     "@nuxtjs/i18n": "^10.8.0",
     "@nuxtjs/tailwindcss": "6.14.0",
@@ -55,6 +62,7 @@
     "mediainfo.js": "^0.3.9",
     "nuxt": "^4.7.1",
     "nuxt-auth-utils": "^0.6.5",
+    "oidc-provider": "9.16.4",
     "parse-torrent": "^11.0.19",
     "pinia": "^4.1.0",
     "postgres": "^4.3.0",
@@ -71,6 +79,7 @@
     "@types/bencode": "^4.0.0",
     "@types/create-torrent": "^6.1.0",
     "@types/node": "^26.6.12",
+    "@types/oidc-provider": "9.16.1",
     "@types/parse-torrent": "^11.0.1",
     "@types/sanitize-html": "^2.16.2",
     "@vitest/coverage-v8": "^5.1.2",

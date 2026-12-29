@@ -85,6 +85,7 @@ export const MAX_MULTIPART_BODY_BYTES = 11 * 1024 * 1024;
 const UPLOAD_ROUTES = new Set([
   '/api/torrents',
   '/api/torrents/import',
+  '/api/v1/uploads',
   '/api/users/me/avatar',
   '/api/admin/trophies',
   '/api/admin/logo',
@@ -97,6 +98,7 @@ const POSTER_ROUTE = /^\/api\/torrents\/[0-9a-fA-F]{40}\/(?:poster|banner)$/;
 
 export function isUploadRoute(method: string, pathname: string): boolean {
   const path = pathname.replace(/\/+$/, '');
+  if (method.toUpperCase() === 'PUT' && path === '/api/admin/plugins') return true;
   if (method.toUpperCase() === 'PUT' && /^\/api\/admin\/appearance\/(?:home|publish)$/.test(path)) return true;
   return method.toUpperCase() === 'POST' && (UPLOAD_ROUTES.has(path) || POSTER_ROUTE.test(path));
 }

@@ -36,6 +36,8 @@ import {
 } from '../../../utils/panic';
 import { openSealedDataKey } from '../../../utils/panicEnvelope';
 import { protectFederation } from '../../../utils/panicFederation';
+import { protectSitePlugins } from '../../../utils/sitePlugins';
+import { NewerPanicData, refuseNewerPanicData } from '../../../utils/panicNewer';
 import { invalidateBannedIps } from '../../../utils/bannedIps';
 import { invalidateTrackerTorrents, invalidateTrackerUsers } from '../../../tracker/client';
 
@@ -192,6 +194,7 @@ export default defineEventHandler(async (event) => {
       // Decrypt torrent data (including .torrent file and metadata)
       // ===================================================================
       await protectFederation(tx, key, 'restore');
+      await protectSitePlugins(tx, key, 'restore');
       // Restore existing offers without making them new publications.
       await tx.execute(sql`set local trackarr.panic_rewrite = 'on'`);
       const allTorrents = await tx.select().from(torrents);
@@ -458,6 +461,9 @@ export default defineEventHandler(async (event) => {
           .where(eq(adminActions.id, action.id));
       }
 
+      // Last check: nothing may still need the key that is cleared below
+      await refuseNewerPanicData(tx);
+
       // ===================================================================
       // Update panic state
       // ===================================================================
@@ -475,6 +481,12 @@ export default defineEventHandler(async (event) => {
     });
   } catch (err) {
     console.error('[Panic] Restore failed, transaction rolled back:', err);
+    if (err instanceof NewerPanicData) {
+      throw createError({
+        statusCode: 409,
+        message: 'This database was encrypted by a newer version of Trackarr. Nothing was changed. Update this server to that version, then restore again.',
+      });
+    }
     throw createError({
       statusCode: 500,
       message: 'Restore failed. Database left encrypted and unchanged.',

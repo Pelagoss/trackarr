@@ -2,6 +2,19 @@
   <div>
     <MemberHeading class="mb-6" icon="ph:plugs-connected-duotone" :title="t('integrations.title')" :subtitle="t('integrations.subtitle')" />
 
+    <section class="card mb-6">
+      <div class="card-header">
+        <div class="flex items-center gap-2">
+          <Icon name="ph:lock-key-duotone" class="text-text-muted" />
+          <h3 class="text-base font-semibold text-text-primary">{{ t('integrations.announceTitle') }}</h3>
+        </div>
+      </div>
+      <div class="card-body space-y-3">
+        <p class="text-sm text-text-secondary">{{ t('integrations.announceHint') }}</p>
+        <AnnounceAddress :key="announceRevision" />
+      </div>
+    </section>
+
     <div class="card mb-6">
       <div class="card-header">
         <div class="flex items-center gap-2">
@@ -28,7 +41,7 @@
             <button
               v-if="field.key === 'apiKey'"
               type="button"
-              class="p-2 btn-ghost rounded shrink-0"
+              class="tap p-2 btn-ghost rounded shrink-0"
               :title="revealed ? t('integrations.hide') : t('integrations.show')"
               :aria-label="revealed ? t('integrations.hide') : t('integrations.show')"
               :disabled="!apiKey"
@@ -38,7 +51,7 @@
             </button>
             <button
               type="button"
-              class="p-2 btn-ghost rounded shrink-0"
+              class="tap p-2 btn-ghost rounded shrink-0"
               :title="copiedKey === field.key ? t('integrations.copied') : t('integrations.copy')"
               :aria-label="t('integrations.copy')"
               :disabled="!field.value"
@@ -94,6 +107,8 @@
         </ol>
       </div>
     </div>
+
+    <MemberMcp class="mt-6" />
 
     <!-- Passkey reset: the way out of a leaked API key or .torrent file -->
     <div class="card mt-6 border-danger/40">
@@ -199,12 +214,14 @@ async function rotateKey() {
   }
 }
 
+const announceRevision = ref(0);
 const resettingPasskey = ref(false);
 async function resetPasskey() {
   if (!await requestConfirmation(t('integrations.passkey.confirm'))) return;
   resettingPasskey.value = true;
   try {
     await $fetch('/api/auth/passkey', { method: 'POST' });
+    announceRevision.value++;
     notifications.success(t('integrations.passkey.done'), t('integrations.passkey.doneHint'));
   } catch (error) {
     const message = (error as { data?: { message?: string } }).data?.message;

@@ -80,6 +80,7 @@ Accepted retention exception: alerts keep the client address in the Redis inbox 
 | `ENABLE_DEV_ALERTS`    | Send webhooks outside production too                                               | `false` |
 | `HONEYPOT_BAN`         | `false`: honeypot paths (`/wp-admin`, `/.env`, `*.php`…) only alert, without blocking the IP (otherwise each probe blocks it for 5 min) | `true` |
 | `STORE_LAST_LOGIN_IP`  | `false`: do not store `users.last_ip` on registration or login (addresses already stored are erased when the server starts; existing address bans remain removable on unban). Disables the multi-account guard and new "ban user and their last IP" address bans | `true` |
+| `BROWSER_CACHE_SECONDS` | How long an open tab keeps the categories and the description policy before asking again, in seconds. `0`: on every page; `3600` at most. A higher value sends fewer requests, but a change made by an admin takes longer to show in open tabs | `300` |
 | `UPDATE_CHECK`         | `false`: never read the release list on GitHub. The admin panel then shows no update notice, security updates included | `true` |
 
 `IP_HASH_SECRET` must be at least 32 random characters in production and identical on every app node and the tracker. Address hashes are scoped to the UTC date (`YYYY-MM-DD:<ip>`) and cannot be correlated across days. Rotation is manual, not scheduled: replace the value everywhere and restart the app nodes and tracker together.
@@ -151,6 +152,22 @@ See [Upload Assistant](/guide/upload-assistant).
 | Variable          | Description                                 | Default                         |
 | ----------------- | ------------------------------------------- | ------------------------------- |
 | `PIXHOST_API_URL` | Image upload endpoint, for a proxy or tests | `https://api.pixhost.to/images` |
+
+## REST API, Upload CLI and MCP
+
+The three settings below serve the REST API, the upload CLI and MCP. Without a valid origin and cookie key, the REST API, MCP and the CLI browser sign-in stay unavailable. The CLI still accepts a member key while **Allow legacy import tools** is on. See [API authentication](../integrations/rest-auth.md).
+
+| Variable | Description | Default |
+| --- | --- | --- |
+| `MCP_ORIGIN` | Public origin of the tracker, for example `https://tracker.example`, with no path or trailing slash | Empty (unavailable) |
+| `MCP_OAUTH_COOKIE_KEY` | Separate random secret of at least 32 characters, the same on every app replica | Empty (unavailable) |
+| `MCP_OAUTH_CLIENTS` | JSON array of the third-party OAuth clients you accept. The upload CLI is registered already | Empty (upload CLI only) |
+
+## Staff VPN
+
+| Variable | Description | Default |
+| --- | --- | --- |
+| `STAFF_VPN_EXITS` | Exact exit addresses for the [staff VPN check](../guide/staff-vpn.md), comma-separated | Empty (no check) |
 
 ## Monitoring
 

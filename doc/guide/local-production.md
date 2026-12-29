@@ -72,6 +72,10 @@ docker compose -f docker-compose.local.yml --env-file .env.local-prod down
 docker compose -f docker-compose.local.yml --env-file .env.local-prod restart
 ```
 
+A restart does not apply changes made in `.env.local-prod`: run the same command with `up -d` instead of `restart`. Only the variables that `docker-compose.local.yml` passes to a container are applied, such as `TELEGRAM_BOT_TOKEN`. Add any other one to its `environment` section first.
+
+Do not change `DB_USER`, `DB_PASSWORD` or `DB_NAME` this way: PostgreSQL keeps the values of its first start in its volume. `DATABASE_URL` and `REDIS_URL` are built by the Compose file, so editing them has no effect.
+
 **Open Database (PSQL):**
 
 ```bash
@@ -90,7 +94,7 @@ This means another service is using port 3000 (likely your dev server).
 
 If the app cannot connect to the database, ensure the `.env.local-prod` file exists and contains the correct credentials. The script generates this automatically, but if you manually modified it, credentials might be out of sync.
 
-- **Solution**: Re-run `./scripts/setup-local-prod.sh` to regenerate everything and ensure consistency.
+- **Solution**: Re-run `./scripts/setup-local-prod.sh`. It rewrites the file with the same secrets and keeps the settings you added, such as `TELEGRAM_BOT_TOKEN`.
 
 ### "Permission denied" on scripts
 

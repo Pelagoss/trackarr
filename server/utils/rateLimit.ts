@@ -5,6 +5,7 @@
  */
 
 import { redis } from '../redis/client';
+import { delegatedMembers } from './delegatedRequest';
 import { SecurityAlertType, sendSecurityAlert } from './alerts';
 import {
   getClientIPOptions,
@@ -75,6 +76,8 @@ export interface RateLimitOptions {
  * Extract client IP, honouring proxy headers only from trusted proxies
  */
 export function getClientIP(event: any): string {
+  const delegated = delegatedMembers.get(event);
+  if (delegated) return delegated.ip;
   return resolveClientIP(
     {
       remoteAddress: event.node?.req?.socket?.remoteAddress,
@@ -395,11 +398,15 @@ const DDOS_THRESHOLD = 100; // 100 requests in 10 seconds = attack
 /**
  * Check for DDoS patterns and auto-blacklist
  */
-export async function detectDDoS(event: any): Promise<void> {
+export async function detectDDoS(
+  event: any,
+  /** True when the caller has just checked the blacklist for this request */
+  blacklistChecked = false
+): Promise<void> {
   const ip = getClientIP(event);
   const normalizedIP = rateLimitSubject(ip);
 
-  if (await isBlacklisted(normalizedIP)) {
+  if (!blacklistChecked && (await isBlacklisted(normalizedIP))) {
     throw createError({
       statusCode: 403,
       message: 'Access temporarily blocked',
@@ -469,6 +476,8 @@ export const RATE_LIMITS = {
 
   // Download - moderate
   download: { windowSec: 60, maxRequests: 20, prefix: 'dl' },
+
+  pollVote: { windowSec: 60, maxRequests: 20, prefix: 'poll-vote' },
 
   // Watchlist buttons - quick clicks down a list, without auto-blacklist
   watchlist: { windowSec: 60, maxRequests: 60, prefix: 'watch' },

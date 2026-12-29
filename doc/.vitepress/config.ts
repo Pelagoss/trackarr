@@ -1,6 +1,9 @@
 import { defineConfig } from 'vitepress'
+import { TRACKARR_DOCS, TRACKARR_REPOSITORY } from '../../shared/utils/integrationDocs'
 
-const adminPages = 'admin|roles|invitations|canary-signing|moderation|maintenance|warrant-canary|federation|appearance|paid-registration|safeguards'
+const docsBase = new URL(TRACKARR_DOCS).pathname.replace(/\/+$/, '') + '/'
+
+const adminPages = 'admin|roles|invitations|canary-signing|moderation|maintenance|warrant-canary|federation|appearance|media-player|plugins|staff-vpn|paid-registration|safeguards'
 
 function section(text: string, pages: Record<string, string>, collapsed = false) {
   return {
@@ -15,12 +18,12 @@ function section(text: string, pages: Record<string, string>, collapsed = false)
 export default defineConfig({
   title: 'Trackarr',
   description: 'Guides for running, managing and using a private BitTorrent tracker with Trackarr.',
-  base: '/trackarr/',
+  base: docsBase,
   appearance: { initialValue: 'dark' },
   ignoreDeadLinks: [/^http:\/\/localhost/],
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/trackarr/kraken.svg' }],
-    ['link', { rel: 'preload', as: 'font', href: '/trackarr/fonts/space-grotesk.woff2', type: 'font/woff2', crossorigin: '' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: docsBase + 'kraken.svg' }],
+    ['link', { rel: 'preload', as: 'font', href: docsBase + 'fonts/space-grotesk.woff2', type: 'font/woff2', crossorigin: '' }],
   ],
   vite: {
     plugins: [(await import('@tailwindcss/vite')).default()],
@@ -54,6 +57,9 @@ export default defineConfig({
         'canary-signing': 'Sign & verify a canary',
         federation: 'Federation',
         appearance: 'Appearance',
+        'media-player': 'Media player',
+        plugins: 'Built-in plugins',
+        'staff-vpn': 'Staff VPN access',
         'paid-registration': 'Paid registration',
         safeguards: 'Community safeguards',
       }),
@@ -95,7 +101,12 @@ export default defineConfig({
       }, true),
       section('Reference & help', {
         '/integrations/torznab': 'Torznab integration',
-        '/reference/api': 'API',
+        '/integrations/rest': 'REST API integration',
+        '/integrations/mcp': 'MCP integration',
+        '/reference/api': 'API overview',
+        '/reference/rest-v1': 'REST API v1 reference',
+        '/integrations/rest-auth': 'API authentication',
+        '/integrations/rest-cli': 'Upload CLI and OAuth',
         '/reference/env': 'Environment variables',
         troubleshooting: 'Troubleshooting',
         roadmap: 'Roadmap',
@@ -103,8 +114,8 @@ export default defineConfig({
       }),
     ],
     socialLinks: [
-      { icon: 'github', link: 'https://github.com/florianjs/trackarr' },
-      { icon: 'discord', link: 'https://discord.gg/bbbkCPkdRk' },
+      { icon: 'github', link: TRACKARR_REPOSITORY },
+      { icon: 'discord', link: 'https://discord.gg/pC5J6aPmsU' },
     ],
     footer: { message: 'Trackarr · MIT License' },
     search: { provider: 'local' },

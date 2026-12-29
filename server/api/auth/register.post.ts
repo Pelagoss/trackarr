@@ -22,10 +22,8 @@ import { validateBody, registerSchema } from '../../utils/schemas';
 import { verifyPoWSolution } from '../../utils/pow';
 import { getClientIP, protectEndpoint } from '../../utils/rateLimit';
 import { detectSharedIp, lockSharedIp, recordSharedIpPeers } from '../../utils/multiAccount';
-
-// Serializes registrations so the first-user (admin) check and invite
-// consumption cannot race.
-const REGISTER_LOCK_ID = 7_202_601;
+import { requireStaffNetwork, staffNetwork } from '../../utils/staffNetwork';
+import { getLaunch, REGISTRATION_LOCK } from '../../utils/sitePlugins';
 
 /**
  * POST /api/auth/register
@@ -84,6 +82,8 @@ export default defineEventHandler(async (event) => {
   // Check if any users exist (setup mode)
   const userCount = await db.select({ count: count() }).from(users);
   const isFirstUser = userCount[0]!.count === 0;
+
+  if (isFirstUser) requireStaffNetwork({ isAdmin: true, isModerator: false }, ip);
 
   if (isReservedUsername(body.username, isFirstUser)) {
     throw createError({ statusCode: 400, message: 'This username is reserved' });
@@ -181,10 +181,16 @@ export default defineEventHandler(async (event) => {
     panicPasswordHash = await hashPassword(body.panicPassword);
   }
 
-  const storedLastIp = shouldStoreLastLoginIp() ? clientIp : null;
+  const storedLastIp = !(isFirstUser && staffNetwork.configured) && shouldStoreLastLoginIp() ? clientIp : null;
 
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(${REGISTER_LOCK_ID})`);
+  const reservedUntil = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${REGISTRATION_LOCK})`);
+
+    const launch = isFirstUser ? null : await getLaunch(tx);
+    if (launch && !launch.reservations) {
+      throw createError({ statusCode: 403, message: 'Pre-registration is closed' });
+    }
+    const opens = launch ? Date.parse(launch.endsAt) : null;
 
     // Another account already uses this IP (serialized with sign-ins from it)
     if (!isFirstUser) {
@@ -223,6 +229,7 @@ export default defineEventHandler(async (event) => {
       authSalt: body.authSalt,
       authVerifier,
       passkey,
+      reservedUntil: opens,
       isAdmin: isFirstUser,
       isModerator: false,
       lastIp: storedLastIp,
@@ -263,7 +270,11 @@ export default defineEventHandler(async (event) => {
         });
       }
     }
+    return opens;
   });
+
+  // No session, credentials or tracker access before launch.
+  if (reservedUntil) return { success: true, reservedUntil, isFirstUser: false, user: null };
 
   // If first user, close registration by default
   if (isFirstUser) {
@@ -288,6 +299,7 @@ export default defineEventHandler(async (event) => {
 
   return {
     success: true,
+    reservedUntil: null,
     isFirstUser,
     user: {
       id: userId,

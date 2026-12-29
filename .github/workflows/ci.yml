@@ -43,7 +43,7 @@ jobs:
       - name: Test
         run: npx vitest run
 
-      - name: Check artwork coordination against PostgreSQL and Redis
+      - name: Check artwork coordination and page publication against PostgreSQL and Redis
         run: |
           redis=$(docker run --detach --rm --publish 127.0.0.1::6379 redis:7-alpine)
           trap 'docker stop "$redis" ${postgres:+"$postgres"} >/dev/null' EXIT
@@ -57,9 +57,10 @@ jobs:
           docker exec "$redis" redis-cli ping | grep -qx PONG
           docker exec "$postgres" pg_isready -h 127.0.0.1 -U artwork -d artwork >/dev/null
           ARTWORK_TEST_REDIS_URL="redis://$(docker port "$redis" 6379/tcp)" \
+          PAGES_TEST_DATABASE_URL="postgres://artwork:artwork@$(docker port "$postgres" 5432/tcp)/artwork" \
           ARTWORK_TEST_DATABASE_URL="postgres://artwork:artwork@$(docker port "$postgres" 5432/tcp)/artwork" \
             npx vitest run tests/artwork-budget-redis.test.ts tests/artwork-budget-postgres.test.ts \
-              tests/artwork-hold-postgres.test.ts tests/artwork-cache-integration.test.ts
+              tests/artwork-hold-postgres.test.ts tests/artwork-cache-integration.test.ts tests/panic-newer-postgres.test.ts tests/site-pages-postgres.test.ts tests/plugin-impact-postgres.test.ts tests/shout-releases-postgres.test.ts tests/torrent-owner-postgres.test.ts tests/mcp-activity-integration.test.ts tests/mcp-oauth-refresh-integration.test.ts tests/mcp-panic-trigger-integration.test.ts tests/mcp-restore-integration.test.ts
 
       - name: Test the load tooling
         run: python3 -m unittest discover -s tests/load -p 'test_*.py'
@@ -81,6 +82,19 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Check REST consent, CLI import, revocation and panic mode on loopback
+        run: npm run test:pages -- --rest-smoke
+
+      - name: Check MCP permissions, shared REST quotas and revocation on loopback
+        run: npm run test:pages -- --mcp-smoke
+
+      # SQL queries, HTML size and API calls against tests/page-cost/budget.json.
+      # The table, with the CPU time, is in the summary of the run.
+      - name: Check the cost of the pages
+        run: npm run test:pages
+        env:
+          REQUESTS: 80
 
       # Longer exercises use disposable local services, never operator hosts.
       - name: Set up the tracker toolchain for the longer rehearsal

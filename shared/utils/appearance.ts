@@ -620,7 +620,7 @@ export const homeSelectionSchema = z.object({
 });
 export type HomeSelection = z.infer<typeof homeSelectionSchema>;
 export const HOME_BLOCKS = ['hero', 'account', 'shelf', 'downloads', 'comments', 'welcome', 'latest', 'bounties', 'forum',
-  'categories', 'mosaic', 'discovery', 'uhd', 'popular', 'rescue', 'shoutbox', 'online', 'quests', 'shelf2', 'shelf3', 'shelf4'] as const;
+  'categories', 'mosaic', 'discovery', 'uhd', 'popular', 'rescue', 'shoutbox', 'online', 'quests', 'shelf2', 'shelf3', 'shelf4', 'polls', 'countdown', 'guides'] as const;
 export type HomeBlock = typeof HOME_BLOCKS[number];
 // These run edge to edge: they always take the whole row
 export const FULL_WIDTH_BLOCKS: readonly HomeBlock[] = ['hero', 'account', ...SHELVES];
@@ -658,7 +658,7 @@ export type HomeSettings = z.infer<typeof homeSchema>;
 
 // Older installations only stored three hide switches. New blocks are opt-in.
 export function homeSections(home: HomeSettings): NonNullable<HomeSettings['sections']> {
-  const hidden = new Set<HomeBlock>(['categories', 'mosaic', 'discovery', 'uhd', 'popular', 'rescue', 'shoutbox', 'online', 'quests', 'shelf2', 'shelf3', 'shelf4']);
+  const hidden = new Set<HomeBlock>(['categories', 'mosaic', 'discovery', 'uhd', 'popular', 'rescue', 'shoutbox', 'online', 'quests', 'shelf2', 'shelf3', 'shelf4', 'polls', 'countdown', 'guides']);
   if (home.hideRankings) { hidden.add('downloads'); hidden.add('comments'); }
   if (home.hideAccount) hidden.add('account');
   if (home.hideShelf) hidden.add('shelf');
@@ -716,6 +716,17 @@ function knownLocaleTexts(raw: unknown): unknown {
 }
 
 /**
+ * Leave out blocks this version does not know. After a rollback, the rest of a
+ * page published by a newer version still shows instead of the default one.
+ */
+function knownHomeBlocks(home: unknown): unknown {
+  if (!home || typeof home !== 'object' || !('sections' in home) || !Array.isArray(home.sections)) return home;
+  const known: readonly string[] = HOME_BLOCKS;
+  return { ...home, sections: home.sections.filter((row: unknown) =>
+    !(row && typeof row === 'object' && 'id' in row && typeof row.id === 'string') || known.includes(row.id)) };
+}
+
+/**
  * Read the stored setting. Each section falls back to its default on its own,
  * so one invalid section (older format, manual edit) does not reset the rest.
  */
@@ -731,7 +742,9 @@ export function parseAppearance(raw: unknown): Appearance {
   const input = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
   const out = structuredClone(DEFAULT_APPEARANCE) as Record<string, unknown>;
   for (const [name, schema] of Object.entries(sections)) {
-    const parsed = schema.safeParse(name === 'texts' ? knownLocaleTexts(input.texts) : input[name]);
+    const parsed = schema.safeParse(
+      name === 'texts' ? knownLocaleTexts(input.texts) : name === 'home' ? knownHomeBlocks(input.home) : input[name]
+    );
     if (parsed.success) out[name] = parsed.data;
   }
   return out as Appearance;

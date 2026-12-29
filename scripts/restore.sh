@@ -27,6 +27,7 @@
 #                         afterwards.
 #   --no-safety-backup    do not dump the current database before replacing it
 #   --yes                 no confirmation question
+#   --require-legacy-imports   for --verify, check compatibility with older import routes
 #
 # Exit status: 0 done, 1 failed, 3 database restored but kept offline because
 # the backup holds federation state (without --isolated). Services are stopped
@@ -63,6 +64,7 @@ die() {
 }
 
 VERIFY=false
+REQUIRE_LEGACY_IMPORTS=false
 ISOLATE=false
 ASSUME_YES=false
 SAFETY_BACKUP=true
@@ -73,6 +75,7 @@ IDENTITY="${BACKUP_AGE_IDENTITY:-}"
 while [[ $# -gt 0 ]]; do
     case $1 in
         --verify) VERIFY=true ;;
+        --require-legacy-imports) REQUIRE_LEGACY_IMPORTS=true ;;
         --isolated) ISOLATE=true ;;
         --yes | -y) ASSUME_YES=true ;;
         --no-safety-backup) SAFETY_BACKUP=false ;;
@@ -87,7 +90,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -h | --help)
-            sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         -*) die "Unknown option: $1 (see --help)" ;;
@@ -100,13 +103,17 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n $BACKUP ]] || die "Which backup? e.g. $0 --verify /var/backups/trackarr/trackarr-db-....sql.gz.age"
+[[ $REQUIRE_LEGACY_IMPORTS == false || $VERIFY == true ]] || die "--require-legacy-imports requires --verify"
 
 if [[ $ISOLATE == true && ( $VERIFY == true || -n $UPLOADS ) ]]; then
     die "Run --verify with the uploads archive separately before --isolated"
 fi
 ISOLATION_SQL="$SCRIPT_DIR/db-isolate-federation.sql"
-if [[ $VERIFY != true && ! -r $ISOLATION_SQL ]]; then
-    die "Missing restoration safeguards: $ISOLATION_SQL"
+REST_RESET_SQL="$SCRIPT_DIR/db-reset-rest-api.sql"
+if [[ $VERIFY != true ]]; then
+    for safeguard in "$ISOLATION_SQL" "$REST_RESET_SQL"; do
+        [[ -r $safeguard ]] || die "Missing restoration safeguard: $safeguard"
+    done
 fi
 
 # Absolute paths: the script changes directory below
@@ -200,7 +207,7 @@ fi
 
 # shellcheck disable=SC2016  # expanded by the shell inside the container
 DB_NAME=$("${COMPOSE[@]}" exec -T postgres sh -c 'printf %s "$POSTGRES_DB"')
-[[ $DB_NAME =~ ^[A-Za-z0-9_]+$ ]] || die "Unexpected database name: '$DB_NAME'"
+[[ $DB_NAME =~ ^[A-Za-z0-9_]+$ && ${#DB_NAME} -le 63 ]] || die "Unexpected database name: '$DB_NAME'"
 
 # The role the app connects with: DB_USER of .env (a name, not a secret).
 # Empty when it is the superuser itself (install from before the role split).
@@ -223,21 +230,32 @@ fi
 # --verify: a real restore, next to the live database
 # =============================================================================
 if [[ $VERIFY == true ]]; then
-    SCRATCH="${DB_NAME}_restore_test"
+    # PostgreSQL truncates identifiers past 63 bytes. Use a short name and
+    # only clean up a database that this verification actually created.
+    SCRATCH="trackarr_restore_$$_${RANDOM}_${RANDOM}"
+    [[ $SCRATCH != "$DB_NAME" && ${#SCRATCH} -le 63 ]] || die "Invalid scratch database name"
     drop_scratch() {
-        db_psql postgres -q <<< "DROP DATABASE IF EXISTS \"$SCRATCH\" WITH (FORCE);" > /dev/null 2>&1 || true
+        db_psql postgres -q <<< "DROP DATABASE IF EXISTS \"$SCRATCH\" WITH (FORCE);" > /dev/null
     }
-    trap drop_scratch EXIT
+    log_info "Verifying the backup in scratch database '$SCRATCH'"
+    db_psql postgres -q <<< "CREATE DATABASE \"$SCRATCH\";" \
+        || die "Could not create the scratch database $SCRATCH"
+    trap 'drop_scratch || log_error "Could not remove the scratch database $SCRATCH"' EXIT
 
-    recreate_database "$SCRATCH" || die "Could not create the scratch database $SCRATCH"
     load_backup "$SCRATCH" || die "The backup does NOT restore: see the error above. Make a new backup now."
     TABLES=$(count_rows "$SCRATCH" "information_schema.tables WHERE table_schema = 'public'")
     USERS=$(count_rows "$SCRATCH" users)
     TORRENTS=$(count_rows "$SCRATCH" torrents)
-    drop_scratch
+    if [[ $REQUIRE_LEGACY_IMPORTS == true ]]; then
+        legacy=$(db_psql "$SCRATCH" -q -At < "$SCRIPT_DIR/db-legacy-import-policy.sql") \
+            || die "Could not verify the legacy import policy in the backup."
+        [[ $legacy == t ]] || die "This backup disables legacy imports. Choose a target that supports the legacy import policy."
+    fi
+    drop_scratch || die "Could not remove the scratch database $SCRATCH"
     trap - EXIT
 
     [[ $TABLES =~ ^[0-9]+$ && $TABLES -gt 0 ]] || die "The backup restores to an EMPTY database: make a new backup now."
+    [[ $USERS =~ ^[0-9]+$ && $TORRENTS =~ ^[0-9]+$ ]] || die "The restored database is missing Trackarr tables."
     log_success "The backup restores: $TABLES tables, $USERS users, $TORRENTS torrents"
     log_info "The live database '$DB_NAME' was not touched; the scratch copy is gone"
     echo ""
@@ -249,6 +267,7 @@ fi
 # =============================================================================
 log_warn "This REPLACES the database '$DB_NAME' on this server with the backup."
 log_warn "Everything written since that backup was made is lost."
+log_warn "REST clients will need to reconnect after the restore."
 log_warn "Isolated restores and backups with federation state revoke old agreements and sessions and leave services stopped."
 if [[ $ASSUME_YES != true ]]; then
     read -rp "  Type 'restore' to continue: " answer || answer=""
@@ -291,6 +310,8 @@ else
     log_success "Database restored: $(count_rows "$DB_NAME" users) users, $(count_rows "$DB_NAME" torrents) torrents"
 fi
 
+db_psql "$DB_NAME" -q < "$REST_RESET_SQL" \
+    || die "REST authorization reset failed. Leave services stopped and inspect the restored schema."
 MODE=$(db_psql "$DB_NAME" -q -At -v isolate="$ISOLATE" < "$ISOLATION_SQL") \
     || die "Isolation failed. Leave services stopped and inspect the restored schema."
 if [[ $MODE == isolated ]]; then

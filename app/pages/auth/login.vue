@@ -10,6 +10,7 @@
       </p>
     </div>
 
+    <NuxtLink v-if="status?.launch" class="block mb-5 text-center underline" to="/launch">{{ t('plugins.launch') }}</NuxtLink>
     <form @submit.prevent="handleLogin" class="space-y-4">
       <!-- Hidden during the code step; what was typed stays in `form` -->
       <div v-if="!codeStep">
@@ -74,7 +75,7 @@
         </p>
       </div>
 
-      <div v-if="error" class="text-red-400 text-sm">
+      <div v-if="error" class="text-danger text-sm">
         {{ error }}
       </div>
 
@@ -117,7 +118,7 @@
     </form>
 
     <div
-      v-if="status?.registrationOpen"
+      v-if="status?.registrationOpen && (!status.launch || status.launch.reservations)"
       class="mt-6 pt-6 border-t border-border text-center"
     >
       <p class="text-text-muted text-sm">
@@ -144,6 +145,7 @@ definePageMeta({
 const { t } = useI18n();
 const { fetch: fetchSession } = useUserSession();
 const router = useRouter();
+const route = useRoute();
 
 const { data: status } = await useFetch('/api/auth/status');
 const { data: branding } = await useSharedFetch<{
@@ -215,8 +217,21 @@ async function handleLogin() {
 
     // Refresh session and redirect
     await fetchSession();
-    router.push('/');
+    const request = route.query.mcpRequest;
+    if (typeof request === 'string' && /^[A-Za-z0-9_-]{20,128}$/.test(request)) {
+      await router.push({ path: '/integrations/mcp/consent', query: { request } });
+    } else {
+      await router.push('/');
+    }
   } catch (err: any) {
+    if (err.data?.data?.code === 'STAFF_VPN') {
+      error.value = t('plugins.vpn');
+      return;
+    }
+    if (err.data?.data?.code === 'PRE_LAUNCH') {
+      await navigateTo('/launch');
+      return;
+    }
     const twoFactor = loginTwoFactorState(err);
     if (twoFactor) {
       // 'required': the password was right, show the code field (no error).

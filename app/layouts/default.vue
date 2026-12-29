@@ -39,7 +39,13 @@
 
       <div v-if="branding?.demoMode && user" class="flex items-center justify-center gap-2 px-4 py-2 text-sm text-accent bg-accent/10">
         <Icon name="ph:info-bold" class="shrink-0" aria-hidden="true" />
-        <span>{{ shoutboxPage ? t('common.demoChat') : t('common.demoDownloads') }}</span>
+        <span>
+          {{ shoutboxPage ? t('common.demoChat') : t('common.demoDownloads') }}
+          <NuxtLink v-if="branding.demoFilm && route.path !== '/torrents/' + branding.demoFilm"
+            :to="'/torrents/' + branding.demoFilm + '?player=1'" class="inline-flex items-center gap-1 font-medium underline underline-offset-2">
+            <Icon name="ph:play-fill" aria-hidden="true" />{{ t('media.title') }} · ALMA
+          </NuxtLink>
+        </span>
       </div>
       <ShellNotices v-if="user" :key="user.id" :quiet="admin" @freeleech="freeleechState = $event" />
       <ClientOnly>
@@ -62,7 +68,7 @@
             class="[&>p]:inline [&>p]:m-0"
             v-html="branding?.footerText || `© ${new Date().getFullYear()} ${branding?.siteName || 'Trackarr'}`"
           />
-          <span v-if="footerTagline" class="text-text-muted/80">{{ footerTagline }}</span>
+          <span v-if="footerTagline" class="text-text-muted">{{ footerTagline }}</span>
         </div>
         <div class="flex flex-wrap items-center gap-4" :style="{ fontSize: `${footerIconSize}px` }">
           <NuxtLink v-if="branding?.artworkCreditsVisible" to="/credits" class="text-xs underline underline-offset-2 hover:text-text-primary">{{ t('creditsPage.title') }}</NuxtLink>
@@ -169,6 +175,7 @@ const { data: branding } = await useSharedFetch<{
   artworkCreditsVisible?: boolean;
   trophiesEnabled?: boolean;
   demoMode?: boolean;
+  demoFilm?: string;
   shoutboxEnabled?: boolean;
   canaryValidUntil?: string | null;
 }>('/api/branding');
@@ -226,6 +233,8 @@ const authStatus = useAuthStatus();
 const transfer = ref<{ uploaded: number; downloaded: number } | null>(
   authStatus.value?.transfer ?? null
 );
+// Navigation refreshes the status too: show those totals at once
+watch(() => authStatus.value?.transfer, (fresh) => { if (fresh) transfer.value = fresh; });
 async function refreshStats() {
   if (showBalance.value) void refreshBarBalance();
   const status = await $fetch<{ user: { uploaded: number; downloaded: number } | null }>(

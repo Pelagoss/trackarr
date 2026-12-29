@@ -180,6 +180,43 @@ existing_value() {
     fi
 }
 
+# Same, for a quoted value that may span several lines (JSON). As in Compose,
+# an escaped quote does not end the value, and the last assignment wins: an
+# earlier one can hold a client that was removed since.
+existing_quoted_value() {
+    if [[ -f "$INSTALL_DIR/.env" ]]; then
+        awk -v name="$1=" -v single="'" '
+            function closes(text) { gsub(/\\./, "", text); return index(text, quote) > 0 }
+            !open && index($0, name) == 1 {
+                $0 = substr($0, length(name) + 1)
+                sub(/^[ \t]+/, "")
+                value = $0 "\n"
+                quote = substr($0, 1, 1)
+                open = (quote == single || quote == "\"") && !closes(substr($0, 2))
+                next
+            }
+            open { value = value $0 "\n"; if (closes($0)) open = 0 }
+            END { printf "%s", value }
+        ' "$INSTALL_DIR/.env"
+    fi
+}
+
+# check_env_file PREVIOUS: stops, with the previous .env back in place, when
+# Compose cannot read the one just written
+check_env_file() {
+    local error
+    error=$(cd "$INSTALL_DIR" && docker compose -f docker-compose.prod.yml config --quiet 2>&1) && return 0
+    log_error "Docker Compose cannot read the new $INSTALL_DIR/.env"
+    # The message can quote the file, secrets included: log only, readable by root
+    (umask 077 && printf '%s\n' "$error" > "$INSTALL_DIR/secrets/env-error.log") || true
+    if [[ -n $1 ]]; then
+        printf '%s' "${1%x}" > "$INSTALL_DIR/.env"
+        log_error "The previous .env was put back and nothing was restarted. Check the values it holds"
+    fi
+    log_error "Details: $INSTALL_DIR/secrets/env-error.log"
+    exit 1
+}
+
 random_string() {
     tr -dc 'A-Za-z0-9' < /dev/urandom | head -c "$1" || true
 }
@@ -836,12 +873,13 @@ create_env_file() {
     local name value
     OPTIONAL_ENV=""
     for name in MONITORING_ALLOWED_IPS TMDB_API_KEY TELEGRAM_BOT_TOKEN BACKUP_DIR BACKUP_AGE_RECIPIENT BACKUP_RETENTION_DAYS BACKUP_UPLOADS \
-        DISCORD_WEBHOOK_URL SLACK_WEBHOOK_URL SECURITY_WEBHOOK_URL HONEYPOT_BAN STORE_LAST_LOGIN_IP \
+        DISCORD_WEBHOOK_URL SLACK_WEBHOOK_URL SECURITY_WEBHOOK_URL HONEYPOT_BAN STORE_LAST_LOGIN_IP BROWSER_CACHE_SECONDS \
         PANIC_WATCHDOG_PROBES PANIC_WATCHDOG_IP_URLS PANIC_WATCHDOG_INTERVAL_SECONDS \
         TRACKER_INTERVAL TRACKER_SEED_INTERVAL TRACKER_MEMORY_LIMIT CADDY_MEMORY_LIMIT \
         TRACKER_ALLOWED_CLIENTS TRACKER_ALLOWED_USER_AGENTS CADDY_PROTOCOLS TRACKARR_DEMO FEDERATION_PEERS FEDERATION_DISABLED \
-        TRACKARR_PRESERVATION_REPORT; do
-        value=$(existing_value "$name")
+        TRACKARR_PRESERVATION_REPORT MCP_ORIGIN MCP_OAUTH_COOKIE_KEY MCP_OAUTH_CLIENTS STAFF_VPN_EXITS TRUSTED_PROXIES \
+        POW_DIFFICULTY REDIS_COMMAND_TIMEOUT_MS TRACKER_DEBUG; do
+        value=$(existing_quoted_value "$name")
         if [[ $name == BACKUP_AGE_RECIPIENT ]]; then
             value=$BACKUP_AGE_RECIPIENT
         elif [[ $name == TMDB_API_KEY ]]; then
@@ -872,6 +910,11 @@ create_env_file() {
     else
         BESZEL_LOGIN=$(printf 'BESZEL_ADMIN_EMAIL=%s\nBESZEL_ADMIN_PASSWORD=%s' "$BESZEL_ADMIN_EMAIL" "$MONITORING_PASSWORD")
     fi
+
+    # Kept to put it back if Compose cannot read the new one ("x" protects the
+    # last newline)
+    local previous=""
+    [[ ! -f "$ENV_FILE" ]] || previous=$(cat "$ENV_FILE" && echo x)
 
     cat > "$ENV_FILE" << EOF
 # =============================================================================
@@ -944,10 +987,17 @@ ${BESZEL_ENV}
 # TRACKER_MEMORY_LIMIT and CADDY_MEMORY_LIMIT are container limits (default 1G each).
 # CADDY_PROTOCOLS=h1 h2 h3: turns HTTP/3 on (UDP 443; unset: HTTP/1.1 and 2)
 # TRACKARR_DEMO=true disables torrent downloads and the shoutbox on demo sites.
+# MCP_*: public origin, cookie key and OAuth clients of the REST API, the upload
+# CLI and MCP (unset: unavailable, see the API authentication guide).
+# STAFF_VPN_EXITS: exit addresses staff must use (unset: no check).
+# TRUSTED_PROXIES: proxies whose client address is believed (unset: default).
+# POW_DIFFICULTY, REDIS_COMMAND_TIMEOUT_MS, TRACKER_DEBUG: see the environment
+# variables reference.
 ${OPTIONAL_ENV}
 EOF
 
     chmod 600 "$ENV_FILE"
+    check_env_file "$previous"
     log_success "Configuration written to $ENV_FILE"
 }
 

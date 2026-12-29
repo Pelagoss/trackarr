@@ -1,50 +1,53 @@
+import { playableHash, playerSettings } from '../../media/policy';
+import type { H3Event } from 'h3';
+import { hasRolePermission } from '../../utils/memberRoles';
 import { otherVersions } from '../../utils/releaseVersions';
 import { canAccessTorrent, isStaffActor } from '../../../shared/utils/contentRights';
 import { commentQuotes } from '../../utils/replies';
 import { importedIds } from '../../federation/catalog';
 import { db, schema } from '../../db';
 import { COMMENTS_PER_PAGE, listPage } from '~~/shared/utils/listPages';
-import { count, eq } from 'drizzle-orm';
+import { count, eq, sql } from 'drizzle-orm';
 import { getPeers, getStats } from '../../redis/cache';
 import { validateParam, infoHashSchema } from '../../utils/schemas';
 
-export default defineEventHandler(async (event) => {
+// Compile this large relational query once, never its rows. The comments come
+// all together, or one page at a time.
+const detailQuery = (paged: boolean) => db.query.torrents.findFirst({
+  where: eq(schema.torrents.infoHash, sql.placeholder('infoHash')),
+  // Raw .torrent blob embeds the uploader's announce URL (passkey)
+  columns: { torrentData: false },
+  with: {
+    category: true,
+    uploader: { columns: { id: true, username: true } },
+    torrentTags: { with: { tag: true } },
+    comments: {
+      with: { author: { columns: { id: true, username: true } } },
+      orderBy: (c, { desc }) => [desc(c.createdAt), desc(c.id)],
+      ...(paged && { limit: sql.placeholder('limit'), offset: sql.placeholder('offset') }),
+    },
+  },
+});
+const detail = detailQuery(false).prepare('torrent_detail');
+const detailPage = detailQuery(true).prepare('torrent_detail_page');
+
+export default defineEventHandler((event) =>
+  readTorrent(event, () => validateParam(event, 'hash', infoHashSchema), getQuery(event).commentsPage));
+
+/** A torrent for the member of this request, from its route or while the page renders */
+export async function readTorrent(event: H3Event, readHash: () => string, value: unknown) {
   // Require authentication
   const { user } = await requireAuthSession(event);
 
   // Validate info hash parameter
-  const infoHash = validateParam(event, 'hash', infoHashSchema);
+  const infoHash = readHash();
 
-  const value = getQuery(event).commentsPage;
   const slice = listPage(value, COMMENTS_PER_PAGE);
 
   // Get torrent from DB
-  const torrent = await db.query.torrents.findFirst({
-    where: (t, { eq }) => eq(t.infoHash, infoHash),
-    // Raw .torrent blob embeds the uploader's announce URL (passkey)
-    columns: { torrentData: false },
-    with: {
-      category: true,
-      uploader: { columns: { id: true, username: true } },
-      torrentTags: {
-        with: {
-          tag: true,
-        },
-      },
-      comments: {
-        with: {
-          author: {
-            columns: {
-              id: true,
-              username: true,
-            },
-          },
-        },
-        orderBy: (c, { desc }) => [desc(c.createdAt), desc(c.id)],
-        ...(value != null && { limit: slice.limit, offset: slice.offset }),
-      },
-    },
-  });
+  const torrent = value == null
+    ? await detail.execute({ infoHash })
+    : await detailPage.execute({ infoHash, limit: slice.limit, offset: slice.offset });
 
   // Staff retain access to the moderation record after withdrawal.
   if (!torrent || (!isStaffActor(user) && !canAccessTorrent(user, torrent))) {
@@ -72,6 +75,8 @@ export default defineEventHandler(async (event) => {
   return {
     ...publicTorrent,
     comments: torrent.comments.map((comment) => ({ ...comment, quote: comment.replyTo ? quotes.get(comment.replyTo) : undefined })),
+    playerEnabled: playableHash(infoHash) && torrent.isActive && torrent.isApproved && (await playerSettings(false)).enabled
+      && await hasRolePermission(user, 'canWatch'),
     strictHold: isStaffActor(user) && !!storageHold,
     federated: imported.has(torrent.id),
     versions,
@@ -93,4 +98,4 @@ export default defineEventHandler(async (event) => {
       lastSeen: new Date(p.updatedAt).toISOString(),
     })),
   };
-});
+}
