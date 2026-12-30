@@ -1,3 +1,4 @@
+import { myAnimeListId, type PosterSearchResult, type TitleSource } from '../animation';
 import { buildDescription, formatSize, type TitleDetails } from './description';
 import { DESCRIPTION_LABELS, type DescriptionLanguage } from './labels';
 import { parseReleaseName, type ReleaseName } from './releaseName';
@@ -11,15 +12,7 @@ export interface SeedCategory {
   parentId: string | null;
 }
 
-export interface SeedTitle {
-  id: number;
-  kind: 'movie' | 'tv';
-  title: string;
-  originalTitle: string | null;
-  year: number | null;
-  hasPoster: boolean;
-  overview?: string;
-}
+export type SeedTitle = PosterSearchResult;
 
 export interface SeedDraft {
   name: string;
@@ -30,6 +23,7 @@ export interface SeedDraft {
   description: string;
   edited: boolean;
   query: string;
+  resultSource?: TitleSource;
   results?: SeedTitle[];
   title?: SeedTitle;
   /** Full TMDB sheet and file list: unattended import only */
@@ -119,11 +113,13 @@ export function createSeedDraft(item: SeedPreview, categories: SeedCategory[], l
     // A whole series is not the season of its largest file
     const pack = seasonRange.test(tokens) || (release.season === null && wholeSeries.test(tokens));
     release.season ??= file.season;
-    const series = release.season !== null || !!anime;
+    const series = release.season !== null || release.episode !== null || !!anime;
     if (pack) release.season = null;
     release.resolution ??= file.resolution;
     release.source ??= file.source;
     if (sample !== name) release.group ??= file.group;
+    // "[ site.com ] Film.2020-GRP": a site name is not the group
+    if (/\.[a-z]{2,}\s*$/i.test(release.group ?? '')) release.group = stem.match(/-([A-Za-z0-9]+)$/)?.[1] ?? null;
     if (/^(dl|ray|rip|hd|[xh]26[45])$/i.test(release.group ?? '')) release.group = null;
     root = series ? 'tv' : 'movies';
     sub = videoCategory(release.resolution);
@@ -133,6 +129,7 @@ export function createSeedDraft(item: SeedPreview, categories: SeedCategory[], l
   if (root !== 'movies' && root !== 'tv') {
     // A hyphen in a track or book title is not a release group.
     release.group = null;
+    release.episode = null;
     release.title = stem.replace(/[._]+/g, ' ');
     release.year = null;
   }
@@ -167,12 +164,28 @@ export function pickSeedTitle(draft: SeedDraft, title?: SeedTitle) {
   if (!draft.edited) draft.description = describeSeed(draft);
 }
 
-export function suggestSeedTitle(draft: SeedDraft, results: SeedTitle[]) {
+/** A unique title match only. An explicit MAL reference identifies one anime. */
+export function matchReleaseTitle(
+  results: SeedTitle[], query: string, year: number | null, kind?: SeedTitle['kind'],
+  source?: TitleSource, season?: number | null,
+) {
+  const q = normalize(query);
+  const mal = myAnimeListId(query);
+  // AniList lists each season separately: a bare title would match the first one.
+  if (source === 'anilist' && mal === null && season && season > 1
+    && !new RegExp(`\\b${season}(?:st|nd|rd|th)?\\b`, 'i').test(query)) return undefined;
+  const matches = results.filter(r => {
+    if ((kind && r.kind !== kind) || (year != null && r.year !== year)) return false;
+    if (mal !== null) return r.malId === mal;
+    return q && [r.title, r.originalTitle, r.englishTitle].some(t => t && normalize(t) === q);
+  });
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function suggestSeedTitle(draft: SeedDraft, results: SeedTitle[], source: TitleSource = 'tmdb') {
+  draft.resultSource = source;
   draft.results = results.filter(r => r.kind === draft.kind);
-  const q = normalize(draft.query);
-  const matches = draft.results.filter(r => q && [r.title, r.originalTitle].some(t => t && normalize(t) === q)
-    && (draft.release.year == null || r.year === draft.release.year));
-  pickSeedTitle(draft, matches.length === 1 ? matches[0] : undefined);
+  pickSeedTitle(draft, matchReleaseTitle(draft.results, draft.query, draft.release.year, draft.kind, source, draft.release.season));
 }
 
 export function needsReview(draft: SeedDraft) {

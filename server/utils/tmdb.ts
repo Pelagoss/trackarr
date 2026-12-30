@@ -1,6 +1,6 @@
 import type { TitleDetails } from '../../shared/utils/release/description';
 import { normalize } from '../../shared/utils/release/seedDraft';
-import { optimizePoster, POSTER_MAX_INPUT_BYTES } from './poster';
+import { cachedBatchPoster, POSTER_MAX_INPUT_BYTES } from './poster';
 import { tmdbCredential } from './artworkProviderKey';
 
 /**
@@ -279,23 +279,11 @@ export async function downloadTmdbBackdrop(backdropPath: string): Promise<Uint8A
   return downloadTmdbImage(backdropPath, 'w1280');
 }
 
-// Many episodes in one batch share a series. Reuse the optimized bytes
-// briefly, but give each torrent its own upload so removal stays independent.
-const batchPosters = new Map<string, { expires: number; data: Buffer }>();
-
 /** `posterPath`: the poster of a language, else the default one of the title */
 export async function batchPoster(tmdbId: number, kind: TmdbKind, posterPath?: string | null) {
   if (!await tmdbEnabled()) return null;
-  const key = posterPath || kind + '/' + tmdbId;
-  const cached = batchPosters.get(key);
-  if (cached && cached.expires > Date.now()) return cached.data;
-
-  const path = posterPath || (await findTmdbTitle({ tmdbId, kind }))?.posterPath;
-  if (!path) return null;
-  const data = await optimizePoster(await downloadTmdbPoster(path));
-  if (data.length <= 512 * 1024) {
-    if (batchPosters.size >= 16) batchPosters.delete(batchPosters.keys().next().value!);
-    batchPosters.set(key, { data, expires: Date.now() + 10 * 60_000 });
-  }
-  return data;
+  return cachedBatchPoster('tmdb/' + (posterPath || kind + '/' + tmdbId), async () => {
+    const path = posterPath || (await findTmdbTitle({ tmdbId, kind }))?.posterPath;
+    return path ? downloadTmdbPoster(path) : null;
+  });
 }

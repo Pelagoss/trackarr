@@ -98,6 +98,8 @@ export const SETTINGS_KEYS = {
   // Global freeleech
   FREELEECH_ENABLED: 'freeleech_enabled',
   FREELEECH_UNTIL: 'freeleech_until',
+  // How long a member's token lasts on a torrent
+  FREELEECH_TOKEN_HOURS: 'freeleech_token_hours',
   // Legacy disk uploads copied into the database (done once, by any node)
   UPLOADS_IMPORTED: 'uploads_imported',
   // Shoutbox
@@ -116,6 +118,8 @@ export const SETTINGS_KEYS = {
   STAFF_TWO_FACTOR_REQUIRED: 'staff_two_factor_required',
   // Baseline permissions for members without a custom role. Absent preserves the historic permissive defaults.
   NO_ROLE_PERMISSIONS: 'no_role_permissions',
+  // Role id given at sign-up. Absent or empty: no role
+  DEFAULT_ROLE: 'default_role',
   // Theme, fonts, login design, images, text overrides (shared/utils/appearance.ts)
   APPEARANCE: 'appearance',
   // Paid sign-up: JSON (shared/utils/paidRegistration.ts)
@@ -133,6 +137,9 @@ export const SETTINGS_KEYS = {
   ARTWORK_ENRICHMENT_BANNERS: 'artwork_enrichment_banners',
   ARTWORK_ENRICHMENT_RATE_LIMIT: 'artwork_enrichment_rate_limit',
   ARTWORK_CREDITS_VISIBLE: 'artwork_credits_visible',
+  ANILIST_POSTERS: 'anilist_posters',
+  TVMAZE_POSTERS: 'tvmaze_posters',
+  TVMAZE_CREDIT: 'tvmaze_credit',
   TMDB_ADMIN_CREDENTIAL: 'tmdb_admin_credential',
   // A durable administrative stop. The worker reads this fresh between
   // releases so a pause never waits for the one-minute settings cache.
@@ -719,18 +726,27 @@ export async function getBonusSettings(executor?: SettingsExecutor): Promise<Bon
 // Global freeleech
 // ============================================================================
 
-export async function getFreeleechState(): Promise<
-  FreeleechState & { active: boolean }
-> {
-  const [enabled, until] = await Promise.all([
-    getSetting(SETTINGS_KEYS.FREELEECH_ENABLED),
-    getSetting(SETTINGS_KEYS.FREELEECH_UNTIL),
-  ]);
+function freeleechState(enabled?: string | null, until?: string | null): FreeleechState & { active: boolean } {
   const state: FreeleechState = {
     enabled: enabled === 'true',
     until: until || null,
   };
   return { ...state, active: isFreeleechActive(state) };
+}
+
+export async function getFreeleechState() {
+  const [enabled, until] = await Promise.all([
+    getSetting(SETTINGS_KEYS.FREELEECH_ENABLED),
+    getSetting(SETTINGS_KEYS.FREELEECH_UNTIL),
+  ]);
+  return freeleechState(enabled, until);
+}
+
+/** Past the one-minute cache: another app node may just have switched it on */
+export async function getFreeleechStateFresh() {
+  const { FREELEECH_ENABLED, FREELEECH_UNTIL } = SETTINGS_KEYS;
+  const values = await getSettingsFresh([FREELEECH_ENABLED, FREELEECH_UNTIL]);
+  return freeleechState(values.get(FREELEECH_ENABLED), values.get(FREELEECH_UNTIL));
 }
 
 // ============================================================================
@@ -828,6 +844,8 @@ export async function updateAppearance(
 // ============================================================================
 
 export interface ArtworkEnrichmentSettings {
+  anilist: boolean;
+  tvmaze: boolean;
   posters: boolean;
   banners: boolean;
   rateLimit: number;
@@ -841,9 +859,12 @@ export interface ArtworkEnrichmentSettings {
 export async function getArtworkEnrichmentSettings(executor: SettingsExecutor = db): Promise<ArtworkEnrichmentSettings> {
   const { ARTWORK_ENRICHMENT_POSTERS, ARTWORK_ENRICHMENT_BANNERS, ARTWORK_ENRICHMENT_RATE_LIMIT, ARTWORK_CREDITS_VISIBLE } = SETTINGS_KEYS;
   const values = await getSettingsFresh([
+    SETTINGS_KEYS.ANILIST_POSTERS, SETTINGS_KEYS.TVMAZE_POSTERS,
     ARTWORK_ENRICHMENT_POSTERS, ARTWORK_ENRICHMENT_BANNERS, ARTWORK_ENRICHMENT_RATE_LIMIT, ARTWORK_CREDITS_VISIBLE,
   ], executor);
   return {
+    anilist: values.get(SETTINGS_KEYS.ANILIST_POSTERS) === 'true',
+    tvmaze: values.get(SETTINGS_KEYS.TVMAZE_POSTERS) === 'true',
     posters: values.get(ARTWORK_ENRICHMENT_POSTERS) === 'true',
     banners: values.get(ARTWORK_ENRICHMENT_BANNERS) === 'true',
     rateLimit: clampArtworkBatchLimit(Number(values.get(ARTWORK_ENRICHMENT_RATE_LIMIT) ?? null)),

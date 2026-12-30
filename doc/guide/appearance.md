@@ -30,7 +30,7 @@ Cinema can show a poster over the backdrop. Crystal adjusts the blur. Gallery ca
 
 The rankings compare completed downloads and comment counts among the latest 100 illustrated releases. Empty rankings disappear. Admin posts from the Announcements channel stay on the dashboard for readers of that channel. Open **Shoutbox** in the sidebar for conversations.
 
-The designs only load images from this site. Leave `TMDB_API_KEY` unset to keep the separate poster import tools disabled. The database on your server stores uploads.
+The designs only load images from this site. To disable external [poster searches](./posters.md), leave both TMDB keys unset and keep AniList and TVmaze off in **Administration → Integrations → Metadata**. The database on your server stores uploads.
 
 During local development, sign in and open `/` to compare all five designs on the member dashboard. The palette button collapses the selector. Use the sliders to try a different header or reset to the site settings. The choice lasts for the browser session, including reloads. It never updates the site settings. Production builds omit these controls from the dashboard.
 
@@ -77,6 +77,8 @@ The **Shoutbox** block puts the chat on the home page. It is off by default and 
 - **Top bar**: choose and order the search, site activity, freeleech badge and transfer meter.
 - **Account menu**: choose and order the shop, profile and integrations links. The passkey, theme, language, security and sign out always stay.
 - **Links**: add your own links in all three places, to a page of the site (`/forum/...`) or another site (`https://...`). Other sites open in a new tab. Only signed-in members receive these links.
+
+The **Rules** entry appears once **Site Rules** is filled in the branding settings. It opens the `/rules` page, and the upload page shows the same text next to the form.
 
 Hiding an entry only removes the link: the page behind it keeps its own permissions and stays reachable by address. **Administration** cannot be hidden from administrators, and the admin area keeps its own menu. Names you type are shown in every language. To change the name of a built-in entry language by language, leave its name empty here and use **Texts**; the names of your own links cannot be translated. An entry added by a later version appears in its default group.
 

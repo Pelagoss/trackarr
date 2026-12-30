@@ -1,11 +1,12 @@
 import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
 import { countVersions, matchRelease, releaseIdentity, type Release, type Version } from '../../shared/utils/mediaVersions';
+import { canDownloadTorrent, type ContentActor } from '../../shared/utils/contentRights';
 import { db, schema } from '../db';
 import { getStatsMany } from '../redis/cache';
 
 const { torrents: t, categories: c, users } = schema;
 const fields = {
-  id:t.id, versionGroup:t.versionGroup, infoHash: t.infoHash, name:t.name, imdbId:t.imdbId, tmdbId:t.tmdbId, tvdbId:t.tvdbId,
+  id:t.id, versionGroup:t.versionGroup, mergeGroup:t.mergeGroup, infoHash: t.infoHash, name:t.name, imdbId:t.imdbId, tmdbId:t.tmdbId, tvdbId:t.tvdbId,
   category:{name:c.name, newznabId:c.newznabId},
 };
 const visible = and(eq(t.isApproved,true), eq(t.isActive,true));
@@ -17,6 +18,7 @@ const byMedia = or(
   sql`${t.tvdbId} = any(${sql.placeholder('tvdb')}::int[])`,
   sql`${t.versionGroup} = any(${sql.placeholder('groups')}::text[])`,
   sql`${t.id} = any(${sql.placeholder('originals')}::text[])`,
+  sql`${t.mergeGroup} = any(${sql.placeholder('merged')}::text[])`,
 );
 export function mediaKeys(rows: Release[]) {
   const values = <T>(list: (T | null | undefined)[]) => [...new Set(list.filter((v): v is T => v != null))];
@@ -26,6 +28,7 @@ export function mediaKeys(rows: Release[]) {
     tvdb: values(rows.map(row => row.tvdbId)),
     groups: values(rows.map(row => row.versionGroup ?? row.id)),
     originals: values(rows.map(row => row.versionGroup)),
+    merged: values(rows.map(row => row.mergeGroup)),
   };
 }
 const hasKeys = (keys: ReturnType<typeof mediaKeys>) => Object.values(keys).some(list => list.length);
@@ -33,7 +36,8 @@ const hasKeys = (keys: ReturnType<typeof mediaKeys>) => Object.values(keys).some
 const countCandidates = db.select(fields).from(t).leftJoin(c,eq(c.id,t.categoryId))
   .where(and(visible,byMedia)).prepare('version_counts');
 const candidatesOf = (match: SQL | undefined) => db
-  .select({...fields,size:t.size,createdAt:t.createdAt,uploader:users.username})
+  .select({...fields,size:t.size,createdAt:t.createdAt,uploader:users.username,
+    uploaderId:t.uploaderId,downloadRoleIds:t.downloadRoleIds})
   .from(t).leftJoin(c,eq(c.id,t.categoryId)).leftJoin(users,eq(users.id,t.uploaderId))
   .where(and(visible,match)).orderBy(desc(t.createdAt),t.id);
 const versionsByMedia = candidatesOf(byMedia).prepare('versions_by_media');
@@ -47,7 +51,7 @@ export async function versionCounts(rows: Release[]) {
   return countVersions(rows, await countCandidates.execute(keys));
 }
 
-export async function otherVersions(row: Release): Promise<Version[]> {
+export async function otherVersions(row: Release, actor: ContentActor): Promise<Version[]> {
   const {title,year,movie} = releaseIdentity(row);
   const pattern = movie && title && year ? '%'+title.split(' ').join('%')+'%'+year+'%' : undefined;
   const keys = mediaKeys([row]);
@@ -58,8 +62,9 @@ export async function otherVersions(row: Release): Promise<Version[]> {
   const related = candidates.flatMap(candidate => {
     const kind = matchRelease(row,candidate);
     if (!kind) return [];
-    const {infoHash,name,size,createdAt,uploader} = candidate;
-    return [{infoHash,name,size,createdAt:createdAt.toISOString(),uploader,suggested:kind==='suggested'}];
+    const {infoHash,name,size,createdAt,uploader,uploaderId,downloadRoleIds} = candidate;
+    return [{infoHash,name,size,createdAt:createdAt.toISOString(),uploader,suggested:kind==='suggested',
+      canDownload:canDownloadTorrent(actor,{uploaderId,downloadRoleIds})}];
   });
   if (!related.length) return [];
   const stats = await getStatsMany(related.map(item=>item.infoHash));

@@ -283,10 +283,15 @@
       "moveTo": "カテゴリへ移動",
       "applyCategory": "移動",
       "clearSelection": "選択を解除",
+      "merge": "統合",
+      "mergeTitle": "グループに表示するタイトル",
+      "unmerge": "分割",
       "bulkDone": {
         "approve": "承認したトーレント: {count}",
         "delete": "削除したトーレント: {count}",
-        "category": "移動したトーレント: {count}"
+        "category": "移動したトーレント: {count}",
+        "merge": "統合したトレント: {count}",
+        "unmerge": "分割したトレント: {count}"
       },
       "bulkFailed": "一括操作に失敗しました",
       "confirmBulkDelete": "選択した {count} 件のトーレントを削除しますか？元に戻せません。",
@@ -340,7 +345,9 @@
       "rejectReason": "理由（任意）",
       "confirmReject": "このトーレントを却下して削除しますか？",
       "reviewFailed": "審査に失敗しました",
-      "edited": "編集済み"
+      "edited": "編集済み",
+      "downloadRestricted": "制限付き",
+      "downloadRestrictedHint": "あなたのロールではこのトレントをダウンロードできません"
     }
   },
   "search": {
@@ -360,7 +367,9 @@
     "title": "トレントを編集",
     "torrentName": "トレント名",
     "noCategory": "カテゴリなし",
-    "saveFailed": "変更の保存に失敗しました"
+    "saveFailed": "変更の保存に失敗しました",
+    "downloadRoles": "ダウンロード制限",
+    "downloadRolesHint": "選択したロールを持つメンバーのみが .torrent をダウンロードできます。すべて未選択にすると全員に許可します。"
   },
   "upload": {
     "mediaFailed": "メディア情報を読み取れませんでした。",
@@ -395,7 +404,9 @@
     "copyFailed": "クリップボードへのコピーに失敗しました",
     "selectTorrentFile": ".torrent ファイルを選択してください",
     "dropTorrentFile": ".torrent ファイルをドロップしてください",
-    "failed": "アップロードに失敗しました"
+    "failed": "アップロードに失敗しました",
+    "downloadRoles": "ダウンロード制限",
+    "downloadRolesHint": "選択したロールを持つメンバーのみが .torrent をダウンロードできます。すべて未選択にすると全員に許可します。"
   },
   "rewards": {
     "whyCategories": "{n}種類以上のカテゴリでアップロードが承認されました。",
@@ -1202,6 +1213,7 @@
       "namePlaceholder": "ロール名...",
       "color": "色",
       "skipModeration": "モデレーションを省略",
+      "canMerge": "トレントを統合できる",
       "canBypass": "モデレーションを省略できます",
       "requiresModeration": "モデレーションが必要です",
       "skipMod": "承認不要",
@@ -1211,6 +1223,8 @@
       "updateFailed": "ロールの更新に失敗しました",
       "confirmDelete": "ロール「{name}」を削除してもよろしいですか？",
       "deleteFailed": "ロールの削除に失敗しました",
+      "defaultTitle": "新規メンバーのロール",
+      "defaultHint": "招待を含む登録時に付与されます。既存のメンバーは変わりません。自動ルールによる昇格は引き続き有効です。",
       "noRoleTitle": "ロールなしのメンバー",
       "noRoleHint": "これらの権限は、ロールのない現在および今後のすべてのメンバーに適用されます。ロールとスタッフはそれぞれの権限を維持します。",
       "noRoleFailed": "既定の権限を更新できませんでした"
@@ -1308,6 +1322,7 @@
       "torrents": "トレント",
       "bounties": "バウンティ",
       "forum": "フォーラム",
+      "rules": "ルール",
       "shop": "ボーナスショップ",
       "invites": "招待",
       "profile": "マイプロフィール",
@@ -1424,6 +1439,10 @@
     "invalid": "この外部アドレスは利用できないか無効です。"
   },
   "poster": {
+    "searchProvider": "{source} で検索",
+    "providerPrivacy": "サーバーは検索語と選択した ID を {source} に送信し、ポスターをローカルに保存します。",
+    "malHint": "タイトル、MyAnimeList のリンク、または mal:1 のような ID を入力してください。",
+    "providerFailed": "{source} での検索に失敗しました。",
     "bannerHint": "PNG, JPEG, WebP · 10 MB · 3:1",
     "artHint": "PNG, JPEG, WebP · 10 MB · 2:3 / 3:1",
     "label": "ポスター",
@@ -1462,6 +1481,13 @@
     "refreshUnavailable": "外部プレビューを利用できません。"
   },
   "enrichment": {
+    "animation": {
+      "caution": "注意！タイトルとポスターの検索に外部サービスを使用します",
+      "disclosure": "検索時に、選択したサービスに検索語とサーバーの IP アドレスが伝わります。ポスターを保存すると、選択した ID がサービスに送信され、画像配信元にもサーバーの IP アドレスが伝わります。これによりカタログ内の作品名が知られる可能性があります。自動スキャンでは両サービスを使用しません。",
+      "anilist": "AniList でタイトルまたは MyAnimeList ID からアニメを検索します。API キーは不要です。",
+      "tvmaze": "TVmaze でタイトルからアニメシリーズを検索します。API キーは不要です。",
+      "confirm": "メンバーがこのサーバーの IP アドレスから {sources} に検索語と選択した ID を送信することを許可しますか？"
+    },
     "nav": {
       "label": "連携",
       "description": "外部サービスとリリース画像の補完設定"
@@ -1540,5 +1566,10 @@
     "artworkTitle": "映画・シリーズの画像",
     "tmdbNotice": "この製品は TMDb API を使用していますが、TMDb による承認または認定を受けていません。",
     "empty": "公開クレジットは表示されていません。"
+  },
+  "rules": {
+    "empty": "ルールはまだ公開されていません。",
+    "error": "ルールを読み込めませんでした。",
+    "open": "開く"
   }
 }

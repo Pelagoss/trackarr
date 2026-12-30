@@ -1,7 +1,8 @@
 import type { H3Event } from 'h3';
 import type { z } from 'zod';
-import { catalogPage, newestForMember } from '../../utils/catalogPage';
+import { catalogPage, mergedOnce, newestForMember } from '../../utils/catalogPage';
 import { rateLimit, RATE_LIMITS } from '../../utils/rateLimit';
+import { canMergeTorrents } from '../../utils/mergeTorrents';
 import { versionCounts } from '../../utils/releaseVersions';
 import { categoryBranch } from '../../utils/categoryBranch';
 import { usesLiveStats, rankCatalog, sharedRanking } from '../../utils/catalogRanking';
@@ -11,6 +12,8 @@ import { asc, desc, eq, ilike, gte, lte, inArray, sql, and, or, type SQL } from 
 import { validateQuery, torrentQuerySchema } from '../../utils/schemas';
 import { escapeLike } from '../../utils/validation';
 import { listCountKey, listCounts } from '../../utils/torrentListCount';
+import { contentActor } from '../../utils/contentActor';
+import { canDownloadTorrent } from '../../../shared/utils/contentRights';
 
 export default defineEventHandler((event) => listTorrents(event, () => validateQuery(event, torrentQuerySchema)));
 
@@ -18,6 +21,7 @@ export default defineEventHandler((event) => listTorrents(event, () => validateQ
 export async function listTorrents(event: H3Event, readQuery: () => z.output<typeof torrentQuerySchema>) {
   // Require authentication
   const { user } = await requireAuthSession(event);
+  const actor = contentActor(event, user);
 
   // Validate query parameters with Zod
   const query = readQuery();
@@ -80,7 +84,8 @@ export async function listTorrents(event: H3Event, readQuery: () => z.output<typ
     eq(schema.torrents.isApproved, false)
   );
   const visible = canSeeUnapproved ? undefined : or(approved, ownPending);
-  const whereClause = and(...conditions, visible);
+  const matching = and(...conditions, visible);
+  const whereClause = and(matching, mergedOnce(matching));
 
   const direction = query.order === 'asc' ? asc : desc;
   const orderBy = query.sortBy === 'name' ? direction(t.name)
@@ -91,7 +96,9 @@ export async function listTorrents(event: H3Event, readQuery: () => z.output<typ
   let hashes: string[] | undefined;
   // The uploader join is only needed to order by username.
   const candidates = (where: SQL | undefined) => {
-    const rows = db.select({ infoHash: t.infoHash }).from(t);
+    const rows = db.select({
+      infoHash: t.infoHash, id: t.id, createdAt: t.createdAt, group: sql<string | null>`case when ${t.isApproved} then ${t.mergeGroup} end`,
+    }).from(t);
     return query.sortBy === 'uploader'
       ? rows.leftJoin(users, eq(t.uploaderId, users.id)).where(where).orderBy(direction(users.username), asc(t.id))
       : rows.where(where).orderBy(orderBy, asc(t.id));
@@ -105,7 +112,7 @@ export async function listTorrents(event: H3Event, readQuery: () => z.output<typ
     const personal = !canSeeUnapproved &&
       (await db.select({ id: t.id }).from(t).where(ownPending).limit(1)).length > 0;
     ranked = personal
-      ? await rank(whereClause)
+      ? await rank(matching)
       : await sharedRanking(query, countCategories, canSeeUnapproved,
           () => rank(and(...conditions, canSeeUnapproved ? undefined : approved)));
     hashes = [...ranked.stats.keys()];
@@ -117,7 +124,7 @@ export async function listTorrents(event: H3Event, readQuery: () => z.output<typ
     && query.sortBy === 'uploaded' && query.order === 'desc';
   const torrents = plainListing
     ? await newestForMember(user.id, query.limit, offset)
-    : await catalogPage(whereClause, orderBy, query.limit, offset, hashes);
+    : await catalogPage(ranked ? matching : whereClause, orderBy, query.limit, offset, hashes);
 
   // Total for the pagination: the part shared by every member comes from a
   // short cache (server/utils/torrentListCount.ts), the viewer's own pending
@@ -134,22 +141,24 @@ export async function listTorrents(event: H3Event, readQuery: () => z.output<typ
     if (query.uploader || [query.minAge, query.maxAge, query.minSize, query.maxSize].some(n => n != null)) {
       return count(whereClause);
     }
-    const [shared, own] = await Promise.all([
+    const shared = and(...conditions, canSeeUnapproved ? undefined : approved);
+    const [everyone, own] = await Promise.all([
       listCounts.getOrLoad(
         listCountKey({ terms: countTerms, categoryIds: countCategories, pendingOnly, staff: canSeeUnapproved }),
-        () => count(and(...conditions, canSeeUnapproved ? undefined : approved))
+        () => count(and(shared, mergedOnce(shared)))
       ),
       canSeeUnapproved ? 0 : count(and(...conditions, ownPending)),
     ]);
-    return shared + own;
+    return everyone + own;
   }
   if (hashes) {
     const positions = new Map(hashes.map((hash, i) => [hash, i]));
     torrents.sort((a, b) => positions.get(a.infoHash)! - positions.get(b.infoHash)!);
   }
-  const [counts, total, statsByHash] = await Promise.all([
+  const [counts, total, statsByHash, canMerge] = await Promise.all([
     versionCounts(torrents.filter(row => row.isActive && row.isApproved)),
     totalCount(), ranked?.stats ?? getStatsMany(torrents.map(torrent => torrent.infoHash)),
+    canMergeTorrents(actor),
   ]);
 
   const enriched = torrents.map((torrent) => {
@@ -157,6 +166,7 @@ export async function listTorrents(event: H3Event, readQuery: () => z.output<typ
     const { torrentTags, ...rest } = torrent;
     return {
       ...rest,
+      canDownload: canDownloadTorrent(actor, torrent),
       versionCount: counts.get(torrent.infoHash),
       tags: torrentTags.map((tt) => tt.tag),
       stats: {
@@ -169,6 +179,7 @@ export async function listTorrents(event: H3Event, readQuery: () => z.output<typ
 
   return {
     data: enriched,
+    canMerge,
     pagination: {
       page: query.page,
       limit: query.limit,

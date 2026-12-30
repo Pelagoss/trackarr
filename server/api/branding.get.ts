@@ -4,6 +4,8 @@ import demo from '../media/demo.json';
 import { db, schema } from '../db';
 import { eq } from 'drizzle-orm';
 import {
+  getSetting,
+  SETTINGS_KEYS,
   getSiteName,
   getSiteLogo,
   getSiteLogoImage,
@@ -20,10 +22,12 @@ import {
   getFooterTagline,
   artworkCreditsVisible,
   getWarrantCanary,
+  getSiteRules,
 } from '../utils/settings';
 import { getBrandingPluginSettings } from '../utils/integratedPlugins';
 import { canaryExpiresAt } from '../../shared/utils/canary';
 import { sanitizeRichText } from '../utils/sanitize';
+import { hasRichText } from '../../shared/utils/richText';
 
 async function demoFilm() {
   if (!isDemoMode() || !(await playerSettings(false)).enabled) return;
@@ -48,13 +52,15 @@ export default defineEventHandler(async () => {
   const authSubtitle = await getAuthSubtitle();
   const footerText = await getFooterText();
   const pageTitleSuffix = await getPageTitleSuffix();
-  const [footerLinks, footerIconSize, footerTagline, plugins, canary, artwork] = await Promise.all([
+  const [footerLinks, footerIconSize, footerTagline, plugins, canary, artwork, tvmazeCredit, rules] = await Promise.all([
     getFooterLinks(),
     getFooterIconSize(),
     getFooterTagline(),
     getBrandingPluginSettings(),
     getWarrantCanary(),
     artworkCreditsVisible(),
+    getSetting(SETTINGS_KEYS.TVMAZE_CREDIT),
+    getSiteRules(),
   ]);
 
   // Rich text fields are rendered with v-html: sanitize on the way out so
@@ -79,8 +85,10 @@ export default defineEventHandler(async () => {
     footerIconSize, // Pixels: whole number from 12 to 32
     footerTagline, // Plain text; null = default, '' = hidden
     artworkCreditsVisible: artwork,
+    tvmazeCredit: tvmazeCredit === 'true',
     watchlistEnabled: plugins.watchlistEnabled,
     shoutboxEnabled: plugins.shoutboxEnabled, // Hides the shoutbox link and widget when off
+    rulesEnabled: hasRichText(sanitizeRichText(rules)), // Hides the rules link and upload section when empty
     // Yellow canary of the footer: shown while this date is in the future
     canaryValidUntil: canary ? canaryExpiresAt(canary).toISOString() : null,
   };

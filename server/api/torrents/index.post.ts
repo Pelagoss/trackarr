@@ -1,3 +1,4 @@
+import { batchAnimationPoster, parseAnimationPoster } from '../../utils/animationPosters';
 import { batchPoster } from '../../utils/tmdb';
 import { MAX_TORRENT_BYTES, prepareSeed } from '../../../shared/utils/release/crossSeed';
 import { MAX_UPLOAD_TAGS, MAX_UPLOAD_SCREENSHOTS, MAX_SCREENSHOT_BYTES } from '../../../shared/utils/release/uploadLimits';
@@ -18,12 +19,14 @@ import { awardUploadBonus } from '../../utils/bonus';
 import { recordApprovedUpload } from '../../utils/quests';
 import { requireUploader } from '../../utils/uploaderAuth';
 import { delegatedMembers } from '../../utils/delegatedRequest';
+import { MAX_DOWNLOAD_ROLES, validateDownloadRoleIds } from '../../utils/downloadRoles';
 import type { H3Event, MultiPartData } from 'h3';
 
 // Room for a full MediaInfo report (upload assistant)
 const MAX_DESCRIPTION_LENGTH = 50000;
 const MAX_NAME_LENGTH = 255;
 const tagIdsSchema = z.array(z.uuid()).max(MAX_UPLOAD_TAGS);
+const downloadRoleIdsSchema = z.array(z.uuid()).max(MAX_DOWNLOAD_ROLES);
 
 export default defineEventHandler(event => publishTorrent(event));
 
@@ -141,6 +144,23 @@ export async function publishTorrent(event: H3Event, delegatedForm?: MultiPartDa
     tagIds = parsedTags.data;
   }
 
+  const downloadRoleIdsRaw = field('downloadRoleIds');
+  const downloadRoleIdsSupplied = downloadRoleIdsRaw !== undefined;
+  let requestedDownloadRoleIds: string[] = [];
+  if (downloadRoleIdsSupplied) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(downloadRoleIdsRaw);
+    } catch {
+      raw = null;
+    }
+    const parsedRoles = downloadRoleIdsSchema.safeParse(raw);
+    if (!parsedRoles.success) {
+      throw createError({ statusCode: 400, message: 'Invalid download roles' });
+    }
+    requestedDownloadRoleIds = parsedRoles.data;
+  }
+
   if (importing) {
     // Limit the admin import budget to sanitized private v1 metadata.
     let valid = false;
@@ -233,15 +253,22 @@ export async function publishTorrent(event: H3Event, delegatedForm?: MultiPartDa
   const canBypassModeration = user.isAdmin || user.isModerator || !!role?.skip;
 
   // Fetch artwork only for a new release, before taking any database locks.
-  // A transient TMDB failure must not discard the user's edited description.
+  // A transient provider failure must not discard the user's edited description.
   const posterKind = importing && field('tmdbPosterKind');
+  const selection = importing && field('animationPoster');
+  if (selection && (posterKind || delegatedForm || getHeader(event, 'authorization'))) {
+    throw createError({ statusCode: 400, message: 'Invalid animation poster request' });
+  }
+  const animation = selection ? parseAnimationPoster(selection) : null;
   let poster: { name: string; data: Buffer; contentType: string } | undefined;
-  if (posterKind) {
-    if (!media.ids.tmdbId || (posterKind !== 'movie' && posterKind !== 'tv')) {
-      throw createError({ statusCode: 400, message: 'Invalid TMDB poster selection' });
-    }
+  if (posterKind && (!media.ids.tmdbId || (posterKind !== 'movie' && posterKind !== 'tv'))) {
+    throw createError({ statusCode: 400, message: 'Invalid TMDB poster selection' });
+  }
+  if (animation || posterKind) {
     try {
-      const data = await batchPoster(media.ids.tmdbId, posterKind);
+      const data = animation
+        ? await batchAnimationPoster(animation)
+        : await batchPoster(media.ids.tmdbId!, posterKind as 'movie' | 'tv');
       if (data) {
         poster = { name: 'poster-' + randomBytes(8).toString('hex') + '.webp', data, contentType: 'image/webp' };
       }
@@ -260,6 +287,7 @@ export async function publishTorrent(event: H3Event, delegatedForm?: MultiPartDa
   const body = [description, gallery.length ? '[center]' + gallery.join(' ') + '[/center]' : ''].filter(Boolean).join('\n\n');
   if (body.length > MAX_DESCRIPTION_LENGTH) throw createError({ statusCode: 400, message: 'Description too long' });
 
+  let downloadRoleIds: string[] = [];
   await db.transaction(async tx => {
     // The site can be locked while the uploaded images are being processed.
     await tx.execute(sql`select pg_advisory_xact_lock_shared(${PANIC_LOCK_ID})`);
@@ -276,7 +304,10 @@ export async function publishTorrent(event: H3Event, delegatedForm?: MultiPartDa
       )).limit(1).for('share');
       if (!connection) throw createError({ statusCode: 401, message: 'OAuth connection was revoked or expired' });
     }
-    if (canBypassModeration) await lockRoleRules(tx);
+    if (canBypassModeration || downloadRoleIdsSupplied) await lockRoleRules(tx);
+    if (downloadRoleIdsSupplied) {
+      downloadRoleIds = await validateDownloadRoleIds(tx, requestedDownloadRoleIds);
+    }
     let versionGroup: string | null = null;
     if (versionOf) {
       const original = await tx.query.torrents.findFirst({
@@ -301,6 +332,7 @@ export async function publishTorrent(event: H3Event, delegatedForm?: MultiPartDa
       torrentData: normalized.data,
       poster: poster?.name ?? null,
       ...media.ids,
+      downloadRoleIds,
       uploaderId: user.id, // Set uploader from authenticated user
       categoryId: categoryId || null,
       isActive: true,
@@ -364,7 +396,7 @@ export async function publishTorrent(event: H3Event, delegatedForm?: MultiPartDa
       (canBypassModeration
         ? 'Torrent created successfully.'
         : 'Torrent uploaded and pending moderation approval.') + seedHint,
-    data: { ...torrent, madePrivate: normalized.madePrivate, posterFailed: !!posterKind && !poster },
+    data: { ...torrent, madePrivate: normalized.madePrivate, posterFailed: Boolean(posterKind || animation) && !poster },
   };
 }
 

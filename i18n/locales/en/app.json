@@ -283,10 +283,15 @@
       "moveTo": "Move to category",
       "applyCategory": "Move",
       "clearSelection": "Clear selection",
+      "merge": "Merge",
+      "mergeTitle": "Title shown for the group",
+      "unmerge": "Split",
       "bulkDone": {
         "approve": "Torrents approved: {count}",
         "delete": "Torrents deleted: {count}",
-        "category": "Torrents moved: {count}"
+        "category": "Torrents moved: {count}",
+        "merge": "Torrents merged: {count}",
+        "unmerge": "Torrents split: {count}"
       },
       "bulkFailed": "Bulk action failed",
       "confirmBulkDelete": "Delete the {count} selected torrents? This cannot be undone.",
@@ -340,7 +345,9 @@
       "rejectReason": "Reason (optional)",
       "confirmReject": "Reject and delete this torrent?",
       "reviewFailed": "Review failed",
-      "edited": "edited"
+      "edited": "edited",
+      "downloadRestricted": "Restricted",
+      "downloadRestrictedHint": "Your role is not allowed to download this torrent"
     }
   },
   "search": {
@@ -360,7 +367,9 @@
     "title": "Edit Torrent",
     "torrentName": "Torrent Name",
     "noCategory": "No category",
-    "saveFailed": "Failed to save changes"
+    "saveFailed": "Failed to save changes",
+    "downloadRoles": "Download restriction",
+    "downloadRolesHint": "Only members with a selected role can download the .torrent. Leave all unchecked to allow everyone."
   },
   "upload": {
     "mediaFailed": "Could not read the media details.",
@@ -395,7 +404,9 @@
     "copyFailed": "Failed to copy to clipboard",
     "selectTorrentFile": "Please select a .torrent file",
     "dropTorrentFile": "Please drop a .torrent file",
-    "failed": "Upload failed"
+    "failed": "Upload failed",
+    "downloadRoles": "Download restriction",
+    "downloadRolesHint": "Only members with a selected role can download the .torrent. Leave all unchecked to allow everyone."
   },
   "rewards": {
     "whyCategories": "Your uploads were approved in at least {n} categories.",
@@ -1202,6 +1213,7 @@
       "namePlaceholder": "Role name...",
       "color": "Color",
       "skipModeration": "Skip Moderation",
+      "canMerge": "Can merge torrents",
       "canBypass": "Can bypass moderation",
       "requiresModeration": "Requires moderation",
       "skipMod": "Skip Mod",
@@ -1211,6 +1223,8 @@
       "updateFailed": "Failed to update role",
       "confirmDelete": "Are you sure you want to delete the role \"{name}\"?",
       "deleteFailed": "Failed to delete role",
+      "defaultTitle": "Role for new members",
+      "defaultHint": "Given at sign-up, including with an invite. Existing members do not change. Automatic rules can still promote.",
       "noRoleTitle": "Members without a role",
       "noRoleHint": "These permissions apply to all current and future members without a role. Roles and staff keep their own permissions.",
       "noRoleFailed": "Could not update the default permissions"
@@ -1308,6 +1322,7 @@
       "torrents": "Torrents",
       "bounties": "Bounties",
       "forum": "Forum",
+      "rules": "Rules",
       "shop": "Bonus shop",
       "invites": "Invitations",
       "profile": "My profile",
@@ -1424,6 +1439,10 @@
     "invalid": "This external address is unavailable or invalid."
   },
   "poster": {
+    "searchProvider": "Search {source}",
+    "providerPrivacy": "The server sends your search and the selected ID to {source}. It stores the poster locally.",
+    "malHint": "Enter a title, a MyAnimeList link or an ID such as mal:1.",
+    "providerFailed": "Search on {source} failed.",
     "bannerHint": "PNG, JPEG, WebP · 10 MB · 3:1",
     "artHint": "PNG, JPEG, WebP · 10 MB · 2:3 / 3:1",
     "label": "Poster",
@@ -1462,6 +1481,13 @@
     "refreshUnavailable": "The external preview is unavailable."
   },
   "enrichment": {
+    "animation": {
+      "caution": "Caution! Title and poster searches use third-party services.",
+      "disclosure": "When a member searches, the selected service sees the query and your server’s IP address. When the member saves a poster, the service receives the selected ID and its image host sees the server’s IP address. These requests can reveal titles in your catalogue. Neither service is used in automatic scans.",
+      "anilist": "Search AniList for anime by title or MyAnimeList ID. No key required.",
+      "tvmaze": "Search TVmaze for animated series by title. No key required.",
+      "confirm": "Allow members to send searches and selected IDs to {sources} from this server’s IP address?"
+    },
     "nav": {
       "label": "Integrations",
       "description": "External services and artwork enrichment settings"
@@ -1550,5 +1576,10 @@
     "artworkTitle": "Movie and TV artwork",
     "tmdbNotice": "This product uses the TMDb API but is not endorsed or certified by TMDb.",
     "empty": "No public credits are displayed."
+  },
+  "rules": {
+    "empty": "No rules have been published yet.",
+    "error": "The rules could not be loaded.",
+    "open": "Open"
   }
 }

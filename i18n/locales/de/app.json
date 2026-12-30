@@ -283,10 +283,15 @@
       "moveTo": "Verschieben nach…",
       "applyCategory": "Verschieben",
       "clearSelection": "Auswahl aufheben",
+      "merge": "Zusammenführen",
+      "mergeTitle": "Angezeigter Titel der Gruppe",
+      "unmerge": "Trennen",
       "bulkDone": {
         "approve": "Freigegebene Torrents: {count}",
         "delete": "Gelöschte Torrents: {count}",
-        "category": "Verschobene Torrents: {count}"
+        "category": "Verschobene Torrents: {count}",
+        "merge": "Torrents zusammengeführt: {count}",
+        "unmerge": "Torrents getrennt: {count}"
       },
       "bulkFailed": "Sammelaktion fehlgeschlagen",
       "confirmBulkDelete": "Die {count} ausgewählten Torrents löschen? Nicht umkehrbar.",
@@ -340,7 +345,9 @@
       "rejectReason": "Grund (optional)",
       "confirmReject": "Diesen Torrent ablehnen und löschen?",
       "reviewFailed": "Prüfung fehlgeschlagen",
-      "edited": "bearbeitet"
+      "edited": "bearbeitet",
+      "downloadRestricted": "Eingeschränkt",
+      "downloadRestrictedHint": "Deine Rolle darf diesen Torrent nicht herunterladen"
     }
   },
   "search": {
@@ -360,7 +367,9 @@
     "title": "Torrent bearbeiten",
     "torrentName": "Torrent-Name",
     "noCategory": "Keine Kategorie",
-    "saveFailed": "Änderungen konnten nicht gespeichert werden"
+    "saveFailed": "Änderungen konnten nicht gespeichert werden",
+    "downloadRoles": "Download-Einschränkung",
+    "downloadRolesHint": "Nur Mitglieder mit einer ausgewählten Rolle können die .torrent-Datei herunterladen. Alles leer lassen, um allen den Download zu erlauben."
   },
   "upload": {
     "mediaFailed": "Mediendaten konnten nicht gelesen werden.",
@@ -395,7 +404,9 @@
     "copyFailed": "Kopieren in die Zwischenablage fehlgeschlagen",
     "selectTorrentFile": "Bitte wähle eine .torrent-Datei aus",
     "dropTorrentFile": "Bitte lege eine .torrent-Datei ab",
-    "failed": "Upload fehlgeschlagen"
+    "failed": "Upload fehlgeschlagen",
+    "downloadRoles": "Download-Einschränkung",
+    "downloadRolesHint": "Nur Mitglieder mit einer ausgewählten Rolle können die .torrent-Datei herunterladen. Alles leer lassen, um allen den Download zu erlauben."
   },
   "rewards": {
     "whyCategories": "Deine Uploads wurden in mindestens {n} Kategorien genehmigt.",
@@ -1202,6 +1213,7 @@
       "namePlaceholder": "Rollenname...",
       "color": "Farbe",
       "skipModeration": "Moderation überspringen",
+      "canMerge": "Darf Torrents zusammenführen",
       "canBypass": "Kann Moderation umgehen",
       "requiresModeration": "Erfordert Moderation",
       "skipMod": "Ohne Mod",
@@ -1211,6 +1223,8 @@
       "updateFailed": "Rolle konnte nicht aktualisiert werden",
       "confirmDelete": "Möchtest du die Rolle „{name}“ wirklich löschen?",
       "deleteFailed": "Rolle konnte nicht gelöscht werden",
+      "defaultTitle": "Rolle für neue Mitglieder",
+      "defaultHint": "Wird bei der Registrierung vergeben, auch mit Einladung. Bestehende Mitglieder ändern sich nicht. Automatische Regeln können weiterhin befördern.",
       "noRoleTitle": "Mitglieder ohne Rolle",
       "noRoleHint": "Diese Berechtigungen gelten für alle aktuellen und künftigen Mitglieder ohne Rolle. Rollen und Team behalten ihre eigenen Berechtigungen.",
       "noRoleFailed": "Standardberechtigungen konnten nicht aktualisiert werden"
@@ -1308,6 +1322,7 @@
       "torrents": "Torrents",
       "bounties": "Bounties",
       "forum": "Forum",
+      "rules": "Regeln",
       "shop": "Bonus-Shop",
       "invites": "Einladungen",
       "profile": "Mein Profil",
@@ -1424,6 +1439,10 @@
     "invalid": "Diese externe Adresse ist nicht verfügbar oder ungültig."
   },
   "poster": {
+    "searchProvider": "Bei {source} suchen",
+    "providerPrivacy": "Der Server sendet deine Suche und die gewählte ID an {source}. Er speichert das Poster lokal.",
+    "malHint": "Titel, MyAnimeList-Link oder ID wie mal:1 eingeben.",
+    "providerFailed": "Die Suche bei {source} ist fehlgeschlagen.",
     "bannerHint": "PNG, JPEG, WebP · 10 MB · 3:1",
     "artHint": "PNG, JPEG, WebP · 10 MB · 2:3 / 3:1",
     "label": "Poster",
@@ -1462,6 +1481,13 @@
     "refreshUnavailable": "Die externe Vorschau ist nicht verfügbar."
   },
   "enrichment": {
+    "animation": {
+      "caution": "Achtung! Die Titel- und Postersuche nutzt Drittanbieter.",
+      "disclosure": "Bei der Suche sieht der gewählte Dienst die Suchanfrage und die IP-Adresse deines Servers. Beim Speichern erhält der Dienst die gewählte ID und sein Bilderhost sieht die Server-IP. So können Titel aus deinem Katalog bekannt werden. Automatische Scans nutzen diese beiden Dienste nicht.",
+      "anilist": "Anime auf AniList per Titel oder MyAnimeList-ID suchen. Kein API-Schlüssel erforderlich.",
+      "tvmaze": "Zeichentrickserien auf TVmaze per Titel suchen. Kein API-Schlüssel erforderlich.",
+      "confirm": "Dürfen Mitglieder Suchanfragen und gewählte IDs von der IP-Adresse dieses Servers an {sources} senden?"
+    },
     "nav": {
       "label": "Integrationen",
       "description": "Externe Dienste und Einstellungen für Release-Bilder"
@@ -1540,5 +1566,10 @@
     "artworkTitle": "Film- und Serienbilder",
     "tmdbNotice": "Dieses Produkt verwendet die TMDb-API, wird jedoch nicht von TMDb unterstützt oder zertifiziert.",
     "empty": "Es werden keine öffentlichen Quellenangaben angezeigt."
+  },
+  "rules": {
+    "empty": "Es wurden noch keine Regeln veröffentlicht.",
+    "error": "Die Regeln konnten nicht geladen werden.",
+    "open": "Öffnen"
   }
 }
