@@ -1,16 +1,27 @@
 # Builds the app and tracker images and pushes them to the private registry,
 # once per new tag. Needs the REGISTRY_PASSWORD repository secret.
+# sync-tag.yml calls it: a tag created by a workflow does not start another one.
 name: Docker images
 
 on:
   push:
     tags: ['*']
+  workflow_call:
+    inputs:
+      tag:
+        description: Existing git tag to build
+        required: true
+        type: string
+    secrets:
+      REGISTRY_PASSWORD:
+        required: true
 
 permissions:
   contents: read
 
 env:
   REGISTRY: registry.jolakk.fr
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   image:
@@ -30,6 +41,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
 
       # First: a wrong password fails before the build, not after it
@@ -49,8 +61,8 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ matrix.image }}
-          flavor: latest=${{ !contains(github.ref_name, '-') }}
-          tags: type=ref,event=tag
+          flavor: latest=${{ !contains(env.TAG, '-') }}
+          tags: type=raw,value=${{ env.TAG }}
 
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
