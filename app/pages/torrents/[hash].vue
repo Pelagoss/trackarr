@@ -298,7 +298,7 @@
     </div>
 
     <EditTorrentModal :is-open="showEditModal" :torrent="editableTorrent" @close="showEditModal = false" @saved="refresh" />
-    <TransferTorrentModal v-if="canTransfer" :is-open="showTransfer" :hash="torrent.infoHash" :name="torrent.name" @close="showTransfer = false" @saved="refresh" />
+    <TransferTorrentModal v-if="canTransfer && showTransfer" :torrents="[torrent]" @close="showTransfer = false" @saved="refresh" />
     <ReportModal :is-open="showReport" target-type="torrent" :target-id="torrent.id" @close="showReport = false" @submitted="showReport = false" />
 
     <!-- Delete confirmation -->
@@ -440,6 +440,7 @@ const editableTorrent = computed(() => ({
   tvdbId: torrent.value?.tvdbId ?? null,
   poster: torrent.value?.poster ?? null,
   banner: torrent.value?.banner ?? null,
+  tagIds: torrent.value?.tags.map(tag => tag.id) ?? [],
   downloadRoleIds: torrent.value?.downloadRoleIds ?? [],
 }));
 
